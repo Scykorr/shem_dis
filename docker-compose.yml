@@ -1,0 +1,11 @@
+services:
+  mahd:
+    build: .
+    ports:
+      - "8000:8000"
+    volumes:
+      - ./data:/data
+    environment:
+      MAHD_DATA_DIR: /data
+      MAHD_HOST: 0.0.0.0
+      MAHD_PORT: "8000"

@@ -1,0 +1,6 @@
+indicator_code,indicator_name,value,unit,region,period_start,period_end,periodicity,version,source,locator
+U1,Учебный показатель,abc,ед.,Учебный регион,2022-01-01,2022-03-31,quarter,1,demo,err:2
+U1,Учебный показатель,10,ед.,Учебный регион,2022-06-30,2022-01-01,quarter,1,demo,err:3
+U1,Учебный показатель,11,,Учебный регион,2022-04-01,2022-06-30,quarter,1,demo,err:4
+U1,Учебный показатель,10,ед.,Учебный регион,2022-01-01,2022-03-31,quarter,1,demo,err:dup
+U1,Учебный показатель,10,ед.,Учебный регион,2022-01-01,2022-03-31,quarter,1,demo,err:dup
