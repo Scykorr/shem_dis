@@ -1,0 +1,54 @@
+{% extends "base.html" %}
+{% block content %}
+<h1>{{ project.title }}</h1>
+<section class="card">
+  <p><strong>Вопрос:</strong> {{ project.passport.question }}</p>
+  <p><strong>Территория:</strong> {{ project.passport.scope.region }}; <strong>период:</strong> {{ project.passport.scope.period }}</p>
+  <p class="muted">Статус проекта: {{ "активен" if project.status == "active" else ("в архиве" if project.status == "archived" else project.status) }}. Архивирование не удаляет журнал.</p>
+</section>
+<section class="card">
+  <h2>Данные</h2>
+  <p>Импорт CSV/XLSX выполняется через API <code>POST /api/projects/{{ project.project_id }}/import</code> с предварительным просмотром и маппингом. Исходник сохраняется с SHA-256.</p>
+  <table>
+    <thead><tr><th>Источник</th><th>Вид</th><th>Хеш</th><th>Класс</th></tr></thead>
+    <tbody>
+    {% for s in sources %}
+      <tr><td>{{ s.title }}</td><td>{{ s.kind }}</td><td>{{ s.source_hash[:12] }}…</td><td>{{ s.classification }}</td></tr>
+    {% else %}
+      <tr><td colspan="4">Источники не загружены.</td></tr>
+    {% endfor %}
+    </tbody>
+  </table>
+</section>
+<section class="card">
+  <h2>Запуск</h2>
+  <form method="post" action="/ui/projects/{{ project.project_id }}/runs">
+    <label>Режим
+      <select name="mode">
+        <option value="M">M — многоагентный</option>
+        <option value="S">S — статистический</option>
+        <option value="U">U — одноагентный</option>
+        <option value="I">I — независимые генерации</option>
+      </select>
+    </label>
+    <label>Провайдер
+      <select name="provider_mode">
+        <option value="MOCK">MOCK</option>
+        <option value="LOCAL">LOCAL</option>
+        <option value="EXTERNAL_API">EXTERNAL_API</option>
+      </select>
+    </label>
+    <button type="submit">Создать прогон</button>
+  </form>
+  <table>
+    <thead><tr><th>Прогон</th><th>Режим</th><th>Статус</th></tr></thead>
+    <tbody>
+    {% for r in runs %}
+      <tr><td><a href="/ui/runs/{{ r.run_id }}">{{ r.run_id }}</a></td><td>{{ r.mode }}</td><td>{{ r.status }}</td></tr>
+    {% else %}
+      <tr><td colspan="3">Прогонов нет.</td></tr>
+    {% endfor %}
+    </tbody>
+  </table>
+</section>
+{% endblock %}

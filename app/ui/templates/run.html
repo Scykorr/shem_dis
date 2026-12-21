@@ -1,0 +1,61 @@
+{% extends "base.html" %}
+{% block content %}
+<h1>Запуск {{ run.run_id }}</h1>
+<p>Режим {{ run.mode }} · провайдер {{ run.provider_mode }} · статус <strong>{{ run.status }}</strong></p>
+<p class="muted">Модель видна пользователю. Неутверждённые материалы маркируются как «Проект».</p>
+<form method="post" action="/ui/runs/{{ run.run_id }}/action" class="card">
+  <button name="action" value="approve_data">Утвердить данные</button>
+  <button name="action" value="analysis">Независимый анализ A01–A04</button>
+  <button name="action" value="generation">Генерация A05</button>
+  <button name="action" value="critique">Критика A06–A08</button>
+  <button name="action" value="pause">Пауза</button>
+  <button name="action" value="resume">Продолжить</button>
+  <button name="action" value="cancel">Отмена</button>
+</form>
+<section class="card">
+  <h2>Банк гипотез</h2>
+  <table>
+    <thead><tr><th>ID</th><th>Версия</th><th>Статус</th><th>Балл S</th><th>Формулировка</th></tr></thead>
+    <tbody>
+    {% for h in hyps %}
+      <tr>
+        <td>{{ h.hypothesis_id }}</td>
+        <td>{{ h.version }}</td>
+        <td>{{ h.state }}</td>
+        <td>{{ h.score if h.score is not none else "не вычислен" }}</td>
+        <td>{{ h.payload.statement }}</td>
+      </tr>
+    {% else %}
+      <tr><td colspan="5">Карточек нет.</td></tr>
+    {% endfor %}
+    </tbody>
+  </table>
+  {% if blocks %}
+    <p class="banner">Активные BLOCK: {{ blocks|length }}. Балл и координатор не снимают блокировку.</p>
+  {% endif %}
+</section>
+<section class="card">
+  <h2>Материалы</h2>
+  {% if report %}
+    <p class="banner">{{ "Проект" if report.state != "APPROVED" else "Утверждено" }}</p>
+  {% else %}
+    <p>Проект справки ещё не сформирован.</p>
+  {% endif %}
+  <ul>
+    {% for c in claims %}
+      <li>{{ c.claim_id }} [{{ c.status }}]: {{ c.text }}</li>
+    {% endfor %}
+  </ul>
+</section>
+<section class="card">
+  <h2>Журнал</h2>
+  <table>
+    <thead><tr><th>Время</th><th>Актор</th><th>Событие</th><th>Основание</th></tr></thead>
+    <tbody>
+    {% for e in events %}
+      <tr><td>{{ e.timestamp }}</td><td>{{ e.actor }}</td><td>{{ e.action }}</td><td>{{ e.reason or "—" }}</td></tr>
+    {% endfor %}
+    </tbody>
+  </table>
+</section>
+{% endblock %}

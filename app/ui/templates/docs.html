@@ -1,0 +1,17 @@
+{% extends "base.html" %}
+{% block content %}
+<h1>Локальное описание API</h1>
+<p class="muted">Спецификация OpenAPI доступна без внешних CDN: <a href="/openapi.json">/openapi.json</a>.</p>
+<table>
+  <thead><tr><th>Метод</th><th>Путь</th><th>Назначение</th></tr></thead>
+  <tbody>
+  {% for item in endpoints %}
+    <tr>
+      <td>{{ item.method }}</td>
+      <td><code>{{ item.path }}</code></td>
+      <td>{{ item.summary }}</td>
+    </tr>
+  {% endfor %}
+  </tbody>
+</table>
+{% endblock %}

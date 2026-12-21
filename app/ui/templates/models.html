@@ -1,0 +1,29 @@
+{% extends "base.html" %}
+{% block content %}
+<h1>Модели и агенты</h1>
+<section class="card">
+  <p>Доступны режимы <strong>MOCK</strong>, <strong>LOCAL</strong> и <strong>EXTERNAL_API</strong>. Автоматическое переключение провайдера запрещено.</p>
+  <ul>
+    <li>LOCAL: Ollama или OpenAI-совместимый сервер на loopback, например <code>http://127.0.0.1:11434/v1</code>.</li>
+    <li>EXTERNAL_API: ключ только в переменной среды <code>MAHD_EXTERNAL_API_KEY</code>, передача после классификации и подтверждения.</li>
+    <li>MOCK: детерминированный тестовый адаптер, результаты маркируются как тестовые.</li>
+  </ul>
+  <p>Проверка соединения: <code>POST /api/providers/check</code>. Профили инструкций: полный и компактный. Версия промтов: 5.0-reg.1.</p>
+</section>
+<section class="card">
+  <h2>Роли</h2>
+  <ol>
+    <li>A01 Статистик</li>
+    <li>A02 Социолог</li>
+    <li>A03 Медиааналитик</li>
+    <li>A04 Теоретик</li>
+    <li>A05 Генератор гипотез</li>
+    <li>A06 Оппонент</li>
+    <li>A07 Методолог</li>
+    <li>A08 Верификатор</li>
+    <li>A09 Теоретик-аналитик</li>
+    <li>A10 Редактор-корректор</li>
+    <li>A11 Координатор (рекомендации; переходы выполняет автомат)</li>
+  </ol>
+</section>
+{% endblock %}

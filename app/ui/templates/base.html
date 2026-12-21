@@ -1,0 +1,23 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>{{ title }} — MAHD 5.0</title>
+  <link rel="stylesheet" href="/static/app.css">
+</head>
+<body>
+  <header>
+    <strong>MAHD 5.0</strong>
+    <nav>
+      <a href="/">Проекты</a>
+      <a href="/ui/models">Модели и агенты</a>
+      <a href="/ui/journal">Журнал</a>
+      <a href="/docs">Описание API</a>
+    </nav>
+  </header>
+  <main>
+    {% block content %}{% endblock %}
+  </main>
+</body>
+</html>
