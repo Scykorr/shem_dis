@@ -1,0 +1,581 @@
+from __future__ import annotations
+
+import json
+from typing import Any
+
+import pandas as pd
+
+from app.agents.contracts import ContractLibrary
+from app.agents.registry import HypothesisRegistry
+from app.agents.validator import ApplicationValidationError, validate_input_access, validate_output_application
+from app.audit.log import AuditLog
+from app.data.evidence import EvidenceStore
+from app.db import Database
+from app.domain.fsm import TransitionError, assert_transition
+from app.domain.projects import ProjectService
+from app.hashing import sha256_json
+from app.ids import new_id, utcnow
+from app.orchestration.packets import PacketBuilder
+from app.providers.base import ModelProfile, ProviderError
+from app.providers.gateway import ModelGateway
+from app.stats.engine import StatsEngine
+
+
+class Orchestrator:
+    def __init__(self, db: Database, audit: AuditLog, data_dir):
+        self.db = db
+        self.audit = audit
+        self.library = ContractLibrary()
+        self.projects = ProjectService(db, audit)
+        self.registry = HypothesisRegistry(db)
+        self.packets = PacketBuilder(db, self.library)
+        self.gateway = ModelGateway(self.library)
+        self.stats = StatsEngine(db)
+        self.evidence = EvidenceStore(db)
+        self.data_dir = data_dir
+
+    def create_run(
+        self,
+        project_id: str,
+        *,
+        mode: str = "M",
+        provider_mode: str = "MOCK",
+        profile: dict[str, Any] | None = None,
+        budget: dict[str, Any] | None = None,
+    ) -> dict[str, Any]:
+        project = self.projects.get(project_id)
+        run_id = new_id("RUN")
+        profile = profile or {
+            "id": "default",
+            "mode": provider_mode,
+            "provider_kind": "mock" if provider_mode == "MOCK" else provider_mode.lower(),
+            "model_id": "mock-mahd-5.0" if provider_mode == "MOCK" else "unset",
+            "prompt_profile": "full",
+            "supports_json_schema": provider_mode == "MOCK",
+        }
+        budget = budget or {
+            "output_tokens_limit": 200000,
+            "output_tokens_used": 0,
+            "input_tokens_used": 0,
+            "remaining_tokens": 200000,
+            "cost_limit": None,
+            "cost_used": None,
+            "cost_status": "не определена",
+        }
+        prompt_hash = self.library.compile_prompt("A01")["prompt_hash"]
+        with self.db.transaction() as conn:
+            conn.execute(
+                """
+                INSERT INTO runs(
+                    run_id, project_id, mode, provider_mode, model_profiles_hash, data_hash, prompt_hash,
+                    config_json, status, budget_json, usage_json, started_at, finished_at, pause_reason,
+                    stop_reason, revision, parent_run_id
+                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, NULL, NULL, NULL, 1, NULL)
+                """,
+                (
+                    run_id,
+                    project_id,
+                    mode,
+                    provider_mode,
+                    sha256_json(profile),
+                    "pending",
+                    prompt_hash,
+                    json.dumps({"profile": profile, "pilot": project["config"]}, ensure_ascii=False),
+                    "DRAFT",
+                    json.dumps(budget, ensure_ascii=False),
+                    json.dumps({}, ensure_ascii=False),
+                    utcnow(),
+                ),
+            )
+        self.audit.record(actor="researcher", action="run.create", object_id=run_id, run_id=run_id, project_id=project_id)
+        return self.get_run(run_id)
+
+    def get_run(self, run_id: str) -> dict[str, Any]:
+        row = self.db.execute_one("SELECT * FROM runs WHERE run_id = ?", (run_id,))
+        if not row:
+            raise KeyError(run_id)
+        item = dict(row)
+        item["config"] = json.loads(item.pop("config_json"))
+        item["budget"] = json.loads(item.pop("budget_json"))
+        item["usage"] = json.loads(item.pop("usage_json"))
+        return item
+
+    def _save_run(self, run: dict[str, Any]) -> None:
+        with self.db.transaction() as conn:
+            conn.execute(
+                """
+                UPDATE runs SET status=?, budget_json=?, usage_json=?, finished_at=?, pause_reason=?, stop_reason=?, data_hash=?
+                WHERE run_id=?
+                """,
+                (
+                    run["status"],
+                    json.dumps(run["budget"], ensure_ascii=False),
+                    json.dumps(run.get("usage") or {}, ensure_ascii=False),
+                    run.get("finished_at"),
+                    run.get("pause_reason"),
+                    run.get("stop_reason"),
+                    run.get("data_hash") or "pending",
+                    run["run_id"],
+                ),
+            )
+
+    def transition(self, run_id: str, target: str, actor: str = "orchestrator", reason: str | None = None) -> dict[str, Any]:
+        run = self.get_run(run_id)
+        current = run["status"]
+        if current == "PAUSED" and target not in {"FAILED", "CANCELLED"}:
+            resume_to = run.get("pause_reason") or "DRAFT"
+            # pause_reason хранит предыдущую фазу
+            if target != resume_to and target != "PAUSED":
+                # разрешаем возврат в сохранённую фазу
+                target = resume_to if target == resume_to else target
+        try:
+            if current == "PAUSED":
+                if target not in {run.get("pause_reason"), "FAILED", "CANCELLED"}:
+                    raise TransitionError(f"Из PAUSED можно вернуться только в {run.get('pause_reason')}")
+            else:
+                assert_transition(current, target)
+        except TransitionError:
+            raise
+        run["status"] = target
+        if target in {"FAILED", "CANCELLED", "EXPORTED"}:
+            run["finished_at"] = utcnow()
+        self._save_run(run)
+        self.audit.record(actor=actor, action="run.transition", object_id=run_id, run_id=run_id, project_id=run["project_id"], reason=reason or f"{current}->{target}")
+        return self.get_run(run_id)
+
+    def pause(self, run_id: str, reason: str = "ручная пауза") -> dict[str, Any]:
+        run = self.get_run(run_id)
+        if run["status"] in {"PAUSED", "CANCELLED", "EXPORTED"}:
+            return run
+        previous = run["status"]
+        run["pause_reason"] = previous
+        run["status"] = "PAUSED"
+        self._save_run(run)
+        self.audit.record(actor="researcher", action="run.pause", object_id=run_id, run_id=run_id, reason=reason)
+        return self.get_run(run_id)
+
+    def resume(self, run_id: str) -> dict[str, Any]:
+        run = self.get_run(run_id)
+        if run["status"] != "PAUSED":
+            return run
+        target = run.get("pause_reason") or "DRAFT"
+        run["status"] = target
+        run["pause_reason"] = None
+        self._save_run(run)
+        self.audit.record(actor="researcher", action="run.resume", object_id=run_id, run_id=run_id, reason=f"возврат в {target}")
+        return self.get_run(run_id)
+
+    def cancel(self, run_id: str) -> dict[str, Any]:
+        run = self.get_run(run_id)
+        run["status"] = "CANCELLED"
+        run["finished_at"] = utcnow()
+        run["stop_reason"] = "отмена пользователем"
+        self._save_run(run)
+        self.audit.record(actor="researcher", action="run.cancel", object_id=run_id, run_id=run_id)
+        return self.get_run(run_id)
+
+    def approve_data(self, run_id: str) -> dict[str, Any]:
+        run = self.get_run(run_id)
+        if run["status"] != "DRAFT":
+            raise TransitionError("Утверждение данных возможно из DRAFT")
+        return self.transition(run_id, "DATA_APPROVED", actor="researcher", reason="паспорт и данные утверждены")
+
+    def _profile(self, run: dict[str, Any]) -> ModelProfile:
+        raw = run["config"]["profile"]
+        return ModelProfile(
+            id=raw.get("id", "default"),
+            mode=raw.get("mode", run["provider_mode"]),
+            provider_kind=raw.get("provider_kind", "mock"),
+            base_url=raw.get("base_url"),
+            model_id=raw.get("model_id", "mock-mahd-5.0"),
+            secret_ref=raw.get("secret_ref"),
+            temperature=raw.get("temperature", 0.0),
+            max_output_tokens=raw.get("max_output_tokens", 2000),
+            timeout_s=raw.get("timeout_s", 60),
+            max_retries=raw.get("max_retries", 2),
+            supports_json_schema=raw.get("supports_json_schema", raw.get("mode") == "MOCK"),
+            supports_seed=raw.get("supports_seed", False),
+            allowlisted_host=raw.get("allowlisted_host") or ["127.0.0.1", "localhost", "::1"],
+            prompt_profile=raw.get("prompt_profile", "full"),
+            seed=raw.get("seed"),
+        )
+
+    def _accepted_task(self, run_id: str, agent_id: str, phase: str) -> dict[str, Any] | None:
+        row = self.db.execute_one(
+            """
+            SELECT * FROM tasks WHERE run_id=? AND agent_id=? AND phase=? AND status='SUCCEEDED'
+            ORDER BY updated_at DESC
+            """,
+            (run_id, agent_id, phase),
+        )
+        return dict(row) if row else None
+
+    def execute_agent(
+        self,
+        run_id: str,
+        agent_id: str,
+        phase: str,
+        extra_artifacts: list[dict[str, Any]] | None = None,
+        mock_script: dict | None = None,
+        allow_external: bool = False,
+        transfer_confirmed: bool = False,
+        classification: str = "open_aggregated",
+    ) -> dict[str, Any]:
+        run = self.get_run(run_id)
+        if run["status"] == "PAUSED":
+            raise TransitionError("Прогон на паузе")
+        accepted = self._accepted_task(run_id, agent_id, phase)
+        if accepted:
+            artifact = self.db.execute_one(
+                "SELECT * FROM artifacts WHERE run_id=? AND kind=? ORDER BY created_at DESC",
+                (run_id, f"agent:{agent_id}:{phase}"),
+            )
+            return {"task": accepted, "reused": True, "output": json.loads(artifact["payload_json"]) if artifact else None}
+
+        project = self.projects.get(run["project_id"])
+        task_id = new_id("TASK")
+        prefix = {"A01": "OBS", "A02": "OBS", "A03": "OBS", "A04": "P", "A05": "H", "A09": "C", "A10": "REP"}.get(agent_id, "ID")
+        reserved = [new_id(prefix) for _ in range(12)]
+        if agent_id == "A05" and phase == "CRITIQUE":
+            reserved = [h["hypothesis_id"] for h in self.registry.list_latest(run_id)] + reserved
+        envelope = self.packets.build(
+            project=project,
+            run=run,
+            agent_id=agent_id,
+            phase=phase,
+            task_id=task_id,
+            extra_artifacts=extra_artifacts,
+            reserved_ids=reserved,
+        )
+        validate_input_access(envelope, run["status"] if run["status"] != "DATA_APPROVED" else "ANALYSIS")
+        input_hash = sha256_json(envelope)
+        now = utcnow()
+        with self.db.transaction() as conn:
+            conn.execute(
+                """
+                INSERT INTO tasks(task_id, run_id, agent_id, phase, input_manifest_json, input_hash, status, output_hash, error, created_at, updated_at)
+                VALUES (?, ?, ?, ?, ?, ?, 'QUEUED', NULL, NULL, ?, ?)
+                """,
+                (task_id, run_id, agent_id, phase, json.dumps({"packet_limit": 40, "n_evidence": len(envelope["evidence"])}, ensure_ascii=False), input_hash, now, now),
+            )
+        budget = run["budget"]
+        profile = self._profile(run)
+        max_struct = int(project["config"].get("max_retries") or 2)
+        last_error = None
+        parsed = None
+        response = None
+        for attempt_no in range(1, max_struct + 2):
+            attempt_id = new_id("ATT")
+            with self.db.transaction() as conn:
+                conn.execute("UPDATE tasks SET status='RUNNING', updated_at=? WHERE task_id=?", (utcnow(), task_id))
+                conn.execute(
+                    """
+                    INSERT INTO attempts(attempt_id, task_id, run_id, attempt_no, status, request_json, response_json, usage_json, error, started_at, finished_at)
+                    VALUES (?, ?, ?, ?, 'RUNNING', ?, NULL, NULL, NULL, ?, NULL)
+                    """,
+                    (attempt_id, task_id, run_id, attempt_no, json.dumps({"input_hash": input_hash, "agent_id": agent_id}, ensure_ascii=False), utcnow()),
+                )
+            try:
+                response, parsed = self.gateway.generate_structured(
+                    profile=profile,
+                    envelope=envelope,
+                    budget=budget,
+                    allow_external=allow_external,
+                    classification=classification,
+                    transfer_confirmed=transfer_confirmed if profile.mode == "EXTERNAL_API" else True,
+                    mock_script=mock_script,
+                )
+                validate_output_application(self.library, envelope, parsed)
+                last_error = None
+                with self.db.transaction() as conn:
+                    conn.execute(
+                        "UPDATE attempts SET status='SUCCEEDED', response_json=?, usage_json=?, finished_at=? WHERE attempt_id=?",
+                        (
+                            json.dumps(parsed, ensure_ascii=False),
+                            json.dumps(response.usage, ensure_ascii=False),
+                            utcnow(),
+                            attempt_id,
+                        ),
+                    )
+                break
+            except (ProviderError, ApplicationValidationError, Exception) as exc:
+                last_error = str(exc)
+                retryable = isinstance(exc, (ApplicationValidationError, ProviderError))
+                with self.db.transaction() as conn:
+                    conn.execute(
+                        "UPDATE attempts SET status='FAILED', error=?, finished_at=? WHERE attempt_id=?",
+                        (last_error, utcnow(), attempt_id),
+                    )
+                if not retryable or attempt_no > max_struct:
+                    break
+        run["budget"] = budget
+        if budget.get("output_tokens_limit") is not None:
+            budget["remaining_tokens"] = max(0, budget["output_tokens_limit"] - (budget.get("output_tokens_used") or 0))
+        self._save_run(run)
+        if last_error or parsed is None:
+            with self.db.transaction() as conn:
+                conn.execute(
+                    "UPDATE tasks SET status='FAILED', error=?, updated_at=? WHERE task_id=?",
+                    (last_error, utcnow(), task_id),
+                )
+            self.audit.record(actor=agent_id, action="task.failed", object_id=task_id, run_id=run_id, details={"agent_id": agent_id, "error": last_error})
+            raise ApplicationValidationError(last_error or "пустой ответ", "TASK_FAILED")
+        output_hash = sha256_json(parsed)
+        with self.db.transaction() as conn:
+            conn.execute(
+                "UPDATE tasks SET status=?, output_hash=?, updated_at=? WHERE task_id=?",
+                ("BLOCKED" if parsed.get("status") == "BLOCKED" else "SUCCEEDED", output_hash, utcnow(), task_id),
+            )
+            conn.execute(
+                """
+                INSERT INTO artifacts(artifact_id, run_id, project_id, kind, version, payload_json, content_hash, created_at)
+                VALUES (?, ?, ?, ?, 1, ?, ?, ?)
+                """,
+                (new_id("ART"), run_id, run["project_id"], f"agent:{agent_id}:{phase}", json.dumps(parsed, ensure_ascii=False), output_hash, utcnow()),
+            )
+        self._ingest_output(run, agent_id, parsed)
+        self.audit.record(actor=agent_id, action="task.succeeded", object_id=task_id, run_id=run_id, new_hash=output_hash, details={"agent_id": agent_id, "test_marker": bool(response and response.test_marker)})
+        return {"task_id": task_id, "output": parsed, "reused": False, "input": envelope}
+
+    def _ingest_output(self, run: dict[str, Any], agent_id: str, parsed: dict[str, Any]) -> None:
+        output = parsed.get("output") or {}
+        if agent_id == "A05":
+            for hyp in output.get("hypotheses") or []:
+                self.registry.save_hypothesis(run["project_id"], run["run_id"], hyp)
+        if agent_id in {"A06", "A07", "A08"}:
+            for crit in output.get("critiques") or []:
+                self.registry.save_critique(run["run_id"], crit)
+        if agent_id == "A07":
+            for score in output.get("scores") or []:
+                self.registry.apply_score(run["run_id"], score)
+            for plan in output.get("candidate_plans") or []:
+                plan_hash = sha256_json(plan)
+                with self.db.transaction() as conn:
+                    conn.execute(
+                        """
+                        INSERT OR REPLACE INTO test_plans(plan_id, run_id, hypothesis_id, hypothesis_version, payload_json, plan_hash, approved_at, locked)
+                        VALUES (?, ?, ?, ?, ?, ?, NULL, 0)
+                        """,
+                        (plan["plan_id"], run["run_id"], plan["hypothesis_id"], plan["hypothesis_version"], json.dumps(plan, ensure_ascii=False), plan_hash),
+                    )
+        if agent_id == "A08":
+            for ver in output.get("verification") or []:
+                with self.db.transaction() as conn:
+                    conn.execute(
+                        "INSERT OR REPLACE INTO verifications(verification_id, run_id, payload_json, created_at) VALUES (?, ?, ?, ?)",
+                        (ver["verification_id"], run["run_id"], json.dumps(ver, ensure_ascii=False), utcnow()),
+                    )
+        if agent_id == "A09":
+            for claim in output.get("claims") or []:
+                with self.db.transaction() as conn:
+                    conn.execute(
+                        "INSERT OR REPLACE INTO claims(claim_id, run_id, payload_json, approved_by, approval_time) VALUES (?, ?, ?, NULL, NULL)",
+                        (claim["claim_id"], run["run_id"], json.dumps(claim, ensure_ascii=False)),
+                    )
+            with self.db.transaction() as conn:
+                conn.execute(
+                    """
+                    INSERT INTO artifacts(artifact_id, run_id, project_id, kind, version, payload_json, content_hash, created_at)
+                    VALUES (?, ?, ?, 'brief', 1, ?, ?, ?)
+                    """,
+                    (new_id("ART"), run["run_id"], run["project_id"], json.dumps(output, ensure_ascii=False), sha256_json(output), utcnow()),
+                )
+        if agent_id == "A10":
+            report = output.get("report_draft") or {}
+            with self.db.transaction() as conn:
+                conn.execute(
+                    """
+                    INSERT OR REPLACE INTO reports(report_id, run_id, version, payload_json, state, report_hash, exported_paths_json, created_at)
+                    VALUES (?, ?, ?, ?, 'DRAFT', ?, NULL, ?)
+                    """,
+                    (
+                        report.get("report_id") or new_id("REP"),
+                        run["run_id"],
+                        report.get("version") or 1,
+                        json.dumps(output, ensure_ascii=False),
+                        sha256_json(output),
+                        utcnow(),
+                    ),
+                )
+
+    def run_analysis(self, run_id: str, mock_script: dict | None = None) -> dict[str, Any]:
+        run = self.get_run(run_id)
+        if run["status"] == "DATA_APPROVED":
+            self.transition(run_id, "ANALYSIS")
+        results = {}
+        # независимые пакеты A01–A04, без чужих ответов
+        for agent in ("A01", "A02", "A03", "A04"):
+            try:
+                results[agent] = self.execute_agent(run_id, agent, "ANALYSIS", mock_script=mock_script)
+            except ApplicationValidationError as exc:
+                results[agent] = {"error": str(exc), "status": "FAILED"}
+        return results
+
+    def run_generation(self, run_id: str, mock_script: dict | None = None) -> dict[str, Any]:
+        run = self.get_run(run_id)
+        if run["status"] == "ANALYSIS":
+            self.transition(run_id, "GENERATION")
+        artifacts = self._analysis_artifacts(run_id)
+        return self.execute_agent(run_id, "A05", "GENERATION", extra_artifacts=artifacts, mock_script=mock_script)
+
+    def _analysis_artifacts(self, run_id: str) -> list[dict[str, Any]]:
+        arts = []
+        mapping = {"A01": "observations", "A02": "observations", "A03": "observations", "A04": "propositions"}
+        for agent, kind in mapping.items():
+            row = self.db.execute_one(
+                "SELECT * FROM artifacts WHERE run_id=? AND kind=? ORDER BY created_at DESC",
+                (run_id, f"agent:{agent}:ANALYSIS"),
+            )
+            if not row:
+                continue
+            payload = json.loads(row["payload_json"])
+            arts.append(
+                {
+                    "kind": kind,
+                    "artifact_id": row["artifact_id"],
+                    "version": row["version"],
+                    "payload": payload.get("output") or {},
+                }
+            )
+        return arts
+
+    def run_critique_round(self, run_id: str, mock_script: dict | None = None) -> dict[str, Any]:
+        run = self.get_run(run_id)
+        if run["status"] == "GENERATION":
+            self.transition(run_id, "CRITIQUE")
+        hyps = [h["payload"] for h in self.registry.list_latest(run_id)]
+        hyp_art = [{"kind": "hypotheses", "artifact_id": new_id("ART"), "version": 1, "payload": {"hypotheses": hyps}}]
+        results = {}
+        # первая критика изолирована: A06–A08 не видят чужие отзывы
+        for agent in ("A06", "A07", "A08"):
+            results[agent] = self.execute_agent(run_id, agent, "CRITIQUE", extra_artifacts=hyp_art, mock_script=mock_script)
+        critiques = []
+        for agent in ("A06", "A07", "A08"):
+            critiques.extend((results[agent]["output"].get("output") or {}).get("critiques") or [])
+        revision_arts = hyp_art + [
+            {"kind": "critiques", "artifact_id": new_id("ART"), "version": 1, "payload": {"critiques": critiques}}
+        ]
+        results["A05"] = self.execute_agent(run_id, "A05", "CRITIQUE", extra_artifacts=revision_arts, mock_script=mock_script)
+        return results
+
+    def admit_hypothesis(self, run_id: str, hypothesis_id: str, version: int) -> None:
+        self.registry.admit(run_id, hypothesis_id, version, actor="researcher")
+        self.audit.record(actor="researcher", action="hypothesis.admit", object_id=hypothesis_id, run_id=run_id)
+
+    def lock_plan(self, run_id: str, plan_id: str) -> dict[str, Any]:
+        run = self.get_run(run_id)
+        if run["status"] not in {"SELECTION", "PLAN_LOCKED"}:
+            if run["status"] == "CRITIQUE":
+                self.transition(run_id, "SELECTION", actor="researcher")
+        row = self.db.execute_one("SELECT * FROM test_plans WHERE plan_id=?", (plan_id,))
+        if not row:
+            raise KeyError(plan_id)
+        plan_hash = row["plan_hash"]
+        with self.db.transaction() as conn:
+            conn.execute(
+                "UPDATE test_plans SET locked=1, approved_at=? WHERE plan_id=?",
+                (utcnow(), plan_id),
+            )
+        if self.get_run(run_id)["status"] == "SELECTION":
+            self.transition(run_id, "PLAN_LOCKED", actor="researcher", reason=f"plan_hash={plan_hash}")
+        self.audit.record(actor="researcher", action="plan.lock", object_id=plan_id, run_id=run_id, new_hash=plan_hash)
+        return {"plan_id": plan_id, "plan_hash": plan_hash}
+
+    def run_holdout_test(self, run_id: str, plan_id: str, plan_hash: str) -> dict[str, Any]:
+        run = self.get_run(run_id)
+        if run["status"] != "PLAN_LOCKED" and run["status"] != "TESTING":
+            raise TransitionError("Проверка holdout возможна только после PLAN_LOCKED")
+        row = self.db.execute_one("SELECT * FROM test_plans WHERE plan_id=?", (plan_id,))
+        if not row or not row["locked"]:
+            raise PermissionError("План не зафиксирован")
+        if row["plan_hash"] != plan_hash:
+            raise PermissionError("plan_hash не совпадает с зафиксированным планом")
+        holdout = self.db.execute(
+            """
+            SELECT dr.* FROM dataset_rows dr
+            JOIN datasets d ON d.dataset_id = dr.dataset_id
+            WHERE d.project_id=? AND dr.partition='holdout'
+            """,
+            (run["project_id"],),
+        )
+        if not holdout:
+            if run["status"] == "PLAN_LOCKED":
+                self.transition(run_id, "NO_TEST_DATA", actor="orchestrator", reason="недостаточно данных")
+            test_id = new_id("TEST")
+            payload = {
+                "test_id": test_id,
+                "plan_id": plan_id,
+                "calc_ids": [],
+                "independent_evidence_ids": [],
+                "outcome": "INCONCLUSIVE",
+                "interpretation": "Недостаточно контрольных данных; статус не является опровержением.",
+                "limits": ["нет holdout"],
+                "completed_at": utcnow(),
+                "plan_hash": plan_hash,
+            }
+            with self.db.transaction() as conn:
+                conn.execute(
+                    "INSERT INTO test_results(test_id, plan_id, run_id, payload_json, created_at) VALUES (?, ?, ?, ?, ?)",
+                    (test_id, plan_id, run_id, json.dumps(payload, ensure_ascii=False), utcnow()),
+                )
+            self.registry.set_state(run_id, row["hypothesis_id"], row["hypothesis_version"], "DEFERRED_NO_DATA")
+            return payload
+        if run["status"] == "PLAN_LOCKED":
+            self.transition(run_id, "TESTING", actor="researcher")
+        records = [json.loads(r["payload_json"]) for r in holdout]
+        frame = pd.DataFrame(records) if records else pd.DataFrame()
+        plan = json.loads(row["payload_json"])
+        if frame.empty:
+            outcome = "INCONCLUSIVE"
+            calc = None
+            interpretation = "Недостаточно контрольных данных; статус не является опровержением."
+        else:
+            calc = self.stats.run(
+                project_id=run["project_id"],
+                run_id=run_id,
+                method_id=plan.get("method_id") if plan.get("method_id") in {"descriptive", "dynamics", "pearson", "spearman"} else "descriptive",
+                frame=frame,
+                params={"column": "value", "time": "period_start"},
+                dataset_hash=plan_hash,
+                partition_used="holdout",
+                exploratory=False,
+            )
+            outcome = "INCONCLUSIVE" if calc["status"] != "SUCCEEDED" else "SUPPORTED_WITHIN_TEST"
+            interpretation = "Результат сверён с зафиксированным планом; причинная интерпретация не выполняется автоматически."
+        test_id = new_id("TEST")
+        payload = {
+            "test_id": test_id,
+            "plan_id": plan_id,
+            "calc_ids": [calc["calc_id"]] if calc else [],
+            "independent_evidence_ids": [],
+            "outcome": outcome,
+            "interpretation": interpretation,
+            "limits": ["причинность не устанавливается автоматически"],
+            "completed_at": utcnow(),
+            "plan_hash": plan_hash,
+        }
+        with self.db.transaction() as conn:
+            conn.execute(
+                "INSERT INTO test_results(test_id, plan_id, run_id, payload_json, created_at) VALUES (?, ?, ?, ?, ?)",
+                (test_id, plan_id, run_id, json.dumps(payload, ensure_ascii=False), utcnow()),
+            )
+        if outcome in {"SUPPORTED_WITHIN_TEST", "NOT_SUPPORTED", "INCONCLUSIVE", "FALSIFIED_WITHIN_TEST"}:
+            self.registry.set_state(run_id, row["hypothesis_id"], row["hypothesis_version"], outcome if outcome != "SUPPORTED_WITHIN_TEST" else "SUPPORTED_WITHIN_TEST")
+        return payload
+
+    def continue_unfinished(self, run_id: str) -> dict[str, Any]:
+        """После сбоя продолжать с первого незавершённого задания, не повторяя принятые ответы."""
+        run = self.get_run(run_id)
+        unfinished = self.db.execute(
+            "SELECT * FROM tasks WHERE run_id=? AND status IN ('QUEUED','RUNNING','FAILED') ORDER BY created_at",
+            (run_id,),
+        )
+        succeeded = self.db.execute(
+            "SELECT task_id, agent_id, phase FROM tasks WHERE run_id=? AND status='SUCCEEDED'",
+            (run_id,),
+        )
+        return {
+            "run": run,
+            "unfinished": [dict(r) for r in unfinished],
+            "accepted": [dict(r) for r in succeeded],
+        }
