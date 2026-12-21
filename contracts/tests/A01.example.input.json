@@ -1,0 +1,53 @@
+{
+  "schema_version": "5.0-reg.1",
+  "agent_id": "A01",
+  "run_id": "demo-run",
+  "task_id": "demo-task",
+  "phase": "ANALYSIS",
+  "passport": {
+    "question": "Каково значение учебного показателя?",
+    "criterion": "описание",
+    "criterion_status": "approved",
+    "scope": {
+      "region": "Учебный регион",
+      "period": "2024",
+      "population": "агрегат региона",
+      "unit_of_analysis": "регион-год",
+      "level": "aggregate"
+    },
+    "target_material": "учебная справка",
+    "mode": "M",
+    "config": {
+      "N": 12
+    }
+  },
+  "evidence": [
+    {
+      "evidence_id": "E-demo-1",
+      "source_id": "S-demo-1",
+      "locator": "synthetic.csv:2",
+      "excerpt_or_value": 12,
+      "unit": "ед.",
+      "region": "Учебный регион",
+      "period": "2024",
+      "population": "агрегат региона",
+      "evidence_status": "synthetic_measurement",
+      "origin_group": "G-demo-1",
+      "partition": "exploratory",
+      "limitations": [
+        "синтетические данные"
+      ]
+    }
+  ],
+  "calculations": [],
+  "artifacts": [],
+  "reserved_ids": [
+    "OBS-demo-1"
+  ],
+  "limits": {
+    "remaining_tokens": 1000
+  },
+  "approved_source_ids": [
+    "S-demo-1"
+  ]
+}

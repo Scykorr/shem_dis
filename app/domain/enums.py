@@ -1,0 +1,96 @@
+from __future__ import annotations
+
+RUN_PHASES = [
+    "DRAFT",
+    "DATA_APPROVED",
+    "ANALYSIS",
+    "GENERATION",
+    "CRITIQUE",
+    "SELECTION",
+    "PLAN_LOCKED",
+    "TESTING",
+    "NO_TEST_DATA",
+    "SYNTHESIS",
+    "HUMAN_REVIEW",
+    "EDITING",
+    "FINAL_VERIFY",
+    "APPROVED",
+    "EXPORTED",
+]
+
+INTERRUPT_STATES = ["PAUSED", "FAILED", "CANCELLED"]
+
+TASK_STATUSES = ["QUEUED", "RUNNING", "SUCCEEDED", "FAILED", "BLOCKED", "CANCELLED"]
+
+HYPOTHESIS_STATES = [
+    "PROPOSED",
+    "REVISING",
+    "ADMITTED",
+    "REJECTED_METHOD",
+    "DUPLICATE",
+    "DEFERRED_NO_DATA",
+    "SUPPORTED_WITHIN_TEST",
+    "NOT_SUPPORTED",
+    "FALSIFIED_WITHIN_TEST",
+    "INCONCLUSIVE",
+]
+
+ALLOWED_TRANSITIONS = {
+    "DRAFT": {"DATA_APPROVED", "PAUSED", "FAILED", "CANCELLED"},
+    "DATA_APPROVED": {"ANALYSIS", "PAUSED", "FAILED", "CANCELLED"},
+    "ANALYSIS": {"GENERATION", "PAUSED", "FAILED", "CANCELLED"},
+    "GENERATION": {"CRITIQUE", "PAUSED", "FAILED", "CANCELLED"},
+    "CRITIQUE": {"CRITIQUE", "SELECTION", "PAUSED", "FAILED", "CANCELLED"},
+    "SELECTION": {"PLAN_LOCKED", "CRITIQUE", "PAUSED", "FAILED", "CANCELLED"},
+    "PLAN_LOCKED": {"TESTING", "NO_TEST_DATA", "PAUSED", "FAILED", "CANCELLED"},
+    "TESTING": {"SYNTHESIS", "PAUSED", "FAILED", "CANCELLED"},
+    "NO_TEST_DATA": {"SYNTHESIS", "PAUSED", "FAILED", "CANCELLED"},
+    "SYNTHESIS": {"HUMAN_REVIEW", "PAUSED", "FAILED", "CANCELLED"},
+    "HUMAN_REVIEW": {"EDITING", "SYNTHESIS", "PAUSED", "FAILED", "CANCELLED"},
+    "EDITING": {"FINAL_VERIFY", "PAUSED", "FAILED", "CANCELLED"},
+    "FINAL_VERIFY": {"APPROVED", "EDITING", "PAUSED", "FAILED", "CANCELLED"},
+    "APPROVED": {"EXPORTED", "PAUSED", "FAILED", "CANCELLED"},
+    "EXPORTED": set(),
+    "PAUSED": set(RUN_PHASES) | {"FAILED", "CANCELLED"},
+    "FAILED": {"PAUSED"},
+    "CANCELLED": set(),
+}
+
+ROLE_PHASES = {
+    "A01": {"ANALYSIS"},
+    "A02": {"ANALYSIS"},
+    "A03": {"ANALYSIS"},
+    "A04": {"ANALYSIS"},
+    "A05": {"GENERATION", "CRITIQUE"},
+    "A06": {"CRITIQUE"},
+    "A07": {"CRITIQUE", "SELECTION", "PLAN_LOCKED"},
+    "A08": {"CRITIQUE", "TESTING", "FINAL_VERIFY"},
+    "A09": {"SYNTHESIS"},
+    "A10": {"EDITING"},
+    "A11": {
+        "DRAFT",
+        "DATA_APPROVED",
+        "ANALYSIS",
+        "GENERATION",
+        "CRITIQUE",
+        "SELECTION",
+        "PLAN_LOCKED",
+        "TESTING",
+        "NO_TEST_DATA",
+        "SYNTHESIS",
+        "HUMAN_REVIEW",
+        "EDITING",
+        "FINAL_VERIFY",
+        "APPROVED",
+        "PAUSED",
+    },
+}
+
+SCORE_WEIGHTS = {
+    "empirical_testability": 0.25,
+    "data_grounding": 0.25,
+    "sociological_relevance": 0.20,
+    "theoretical_grounding": 0.10,
+    "novelty": 0.10,
+    "practical_usefulness": 0.10,
+}

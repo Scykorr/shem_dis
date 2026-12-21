@@ -1,0 +1,45 @@
+# Пример конфигурации MAHD 5.0. Секреты в файл не записываются.
+app:
+  host: "127.0.0.1"
+  port: 8000
+  data_dir: "./data"
+  language: "ru"
+  allow_external_network: false
+
+pilot:
+  N: 12
+  K: 3
+  max_cycles: 2
+  max_retries: 2
+  max_parallel: 1
+  schema_version: "5.0-reg.1"
+  prompt_version: "5.0-reg.1"
+
+limits:
+  input_tokens: 32000
+  output_tokens: 4000
+  wall_time_s: 3600
+  cost: null
+
+providers:
+  default_mode: "MOCK"
+  local:
+    kind: "ollama"
+    base_url: "http://127.0.0.1:11434/v1"
+    model_id: "llama3.1"
+    timeout_s: 60
+    max_retries: 2
+    allowlisted_hosts: ["127.0.0.1", "localhost", "::1"]
+  external:
+    kind: "openai_chat"
+    base_url: "https://api.openai.com/v1"
+    model_id: "gpt-4o-mini"
+    secret_ref: "MAHD_EXTERNAL_API_KEY"
+    timeout_s: 60
+    max_retries: 2
+    require_https: true
+
+security:
+  classify_before_external: true
+  default_external_forbidden: true
+  log_secrets: false
