@@ -6,7 +6,7 @@ venv/
 .env
 .env.*
 !.env.example
-data/
+/data/
 *.sqlite
 *.sqlite-journal
 *.db

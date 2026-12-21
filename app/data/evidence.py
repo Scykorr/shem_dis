@@ -1,0 +1,122 @@
+from __future__ import annotations
+
+import json
+from typing import Any
+
+from app.db import Database
+from app.ids import new_id
+
+
+class EvidenceStore:
+    def __init__(self, db: Database):
+        self.db = db
+
+    def materialize_from_datasets(self, project_id: str, region_fallback: str, population: str) -> int:
+        datasets = self.db.execute(
+            "SELECT * FROM datasets WHERE project_id = ? AND status = 'approved'", (project_id,)
+        )
+        created = 0
+        with self.db.transaction() as conn:
+            for ds in datasets:
+                rows = conn.execute(
+                    "SELECT * FROM dataset_rows WHERE dataset_id = ?", (ds["dataset_id"],)
+                ).fetchall()
+                for row in rows:
+                    payload = json.loads(row["payload_json"])
+                    evidence_id = new_id("E")
+                    value = payload.get("value")
+                    if value is None:
+                        excerpt = payload.get("text") or payload.get("indicator_name") or json.dumps(
+                            payload, ensure_ascii=False
+                        )
+                    else:
+                        excerpt = value
+                    period = str(
+                        payload.get("period")
+                        or payload.get("period_start")
+                        or payload.get("date")
+                        or "не указан"
+                    )
+                    conn.execute(
+                        """
+                        INSERT INTO evidence(
+                            evidence_id, project_id, source_id, dataset_id, locator, excerpt_or_value,
+                            unit, region, period, population, evidence_status, origin_group, partition,
+                            limitations_json, kind
+                        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                        """,
+                        (
+                            evidence_id,
+                            project_id,
+                            ds["source_id"],
+                            ds["dataset_id"],
+                            str(payload.get("_locator") or payload.get("locator") or row["row_id"]),
+                            json.dumps(excerpt, ensure_ascii=False) if not isinstance(excerpt, (str, int, float)) else str(excerpt),
+                            payload.get("unit"),
+                            str(payload.get("region") or region_fallback),
+                            period,
+                            payload.get("population") or population,
+                            payload.get("evidence_status")
+                            or ("statistical_measurement" if ds["kind"] == "statistics" else "TEXT_CLAIM"),
+                            row["origin_group"],
+                            row["partition"] or "exploratory",
+                            json.dumps(["нормализованная запись"], ensure_ascii=False),
+                            ds["kind"],
+                        ),
+                    )
+                    created += 1
+        return created
+
+    def list_for_packet(
+        self,
+        project_id: str,
+        *,
+        kinds: list[str] | None = None,
+        include_holdout: bool = False,
+        limit: int = 40,
+    ) -> list[dict[str, Any]]:
+        sql = "SELECT * FROM evidence WHERE project_id = ?"
+        params: list[Any] = [project_id]
+        if not include_holdout:
+            sql += " AND partition != 'holdout'"
+        if kinds:
+            placeholders = ",".join("?" for _ in kinds)
+            sql += f" AND kind IN ({placeholders})"
+            params.extend(kinds)
+        sql += " ORDER BY evidence_id LIMIT ?"
+        params.append(limit)
+        rows = self.db.execute(sql, tuple(params))
+        result = []
+        for row in rows:
+            item = dict(row)
+            raw = item["excerpt_or_value"]
+            excerpt: Any = raw
+            try:
+                parsed = json.loads(raw) if raw is not None else None
+                excerpt = parsed
+            except (TypeError, json.JSONDecodeError):
+                try:
+                    excerpt = float(raw) if raw is not None and raw.replace(".", "", 1).isdigit() else raw
+                except Exception:
+                    excerpt = raw
+            result.append(
+                {
+                    "evidence_id": item["evidence_id"],
+                    "source_id": item["source_id"],
+                    "locator": item["locator"],
+                    "excerpt_or_value": excerpt if not isinstance(excerpt, bool) else str(excerpt),
+                    "unit": item["unit"],
+                    "region": item["region"],
+                    "period": item["period"],
+                    "population": item["population"],
+                    "evidence_status": item["evidence_status"],
+                    "origin_group": item["origin_group"],
+                    "partition": item["partition"],
+                    "limitations": json.loads(item["limitations_json"]),
+                }
+            )
+        return result
+
+    def approved_source_ids(self, project_id: str) -> list[str]:
+        rows = self.db.execute("SELECT source_id FROM sources WHERE project_id = ?", (project_id,))
+        return [row["source_id"] for row in rows]
