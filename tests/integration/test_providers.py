@@ -15,7 +15,7 @@ def test_mock_no_network():
     adapter = MockAdapter()
     assert adapter.check_connection()["network"] is False
     env = {
-        "schema_version": "5.0-reg.1",
+        "schema_version": "5.1-reg.1",
         "agent_id": "A01",
         "run_id": "r",
         "task_id": "t",

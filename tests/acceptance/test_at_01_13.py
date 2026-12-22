@@ -52,8 +52,20 @@ def _peak_rss_kb() -> int | None:
 
         counters = PROCESS_MEMORY_COUNTERS()
         counters.cb = ctypes.sizeof(PROCESS_MEMORY_COUNTERS)
-        handle = ctypes.windll.kernel32.GetCurrentProcess()
-        ctypes.windll.psapi.GetProcessMemoryInfo(handle, ctypes.byref(counters), counters.cb)
+        kernel32 = ctypes.WinDLL("kernel32", use_last_error=True)
+        psapi = ctypes.WinDLL("psapi", use_last_error=True)
+        kernel32.GetCurrentProcess.restype = wintypes.HANDLE
+        kernel32.GetCurrentProcess.argtypes = []
+        psapi.GetProcessMemoryInfo.restype = wintypes.BOOL
+        psapi.GetProcessMemoryInfo.argtypes = [
+            wintypes.HANDLE,
+            ctypes.POINTER(PROCESS_MEMORY_COUNTERS),
+            wintypes.DWORD,
+        ]
+        handle = kernel32.GetCurrentProcess()
+        ok = psapi.GetProcessMemoryInfo(handle, ctypes.byref(counters), counters.cb)
+        if not ok:
+            return None
         return int(counters.PeakWorkingSetSize / 1024)
     except Exception:
         return None
@@ -190,7 +202,7 @@ def test_at_05_invalid_json_unknown_ids(env, demo_project):
         project=project, run=orch.get_run(run["run_id"]), agent_id="A01", phase="ANALYSIS", task_id="t-bad"
     )
     bad = {
-        "schema_version": "5.0-reg.1",
+        "schema_version": "5.1-reg.1",
         "agent_id": "A01",
         "run_id": envelope["run_id"],
         "task_id": "t-bad",

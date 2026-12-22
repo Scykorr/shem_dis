@@ -37,7 +37,7 @@ def test_library_validates_a01_examples():
 def test_behavior_cases_loaded():
     lib = ContractLibrary()
     ids = [c["id"] for c in lib.behavior_cases]
-    assert ids == [f"C{i:02d}" for i in range(1, 19)]
+    assert ids == [f"C{i:02d}" for i in range(1, 31)]
     assert all(c["status"] == "NOT_RUN" for c in lib.behavior_cases)
 
 

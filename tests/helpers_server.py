@@ -66,7 +66,7 @@ def start_stub(state: StubState) -> tuple[HTTPServer, str]:
                 self.end_headers()
                 return
             content = state.response_payload or {
-                "schema_version": "5.0-reg.1",
+                "schema_version": "5.1-reg.1",
                 "agent_id": "A01",
                 "run_id": "r",
                 "task_id": "t",

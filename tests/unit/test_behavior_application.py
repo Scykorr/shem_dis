@@ -17,7 +17,7 @@ def test_behavior_cases_application_gates():
     assert cases["C09"]["pass_condition"]
     assert can_open_holdout("SELECTION") is False
     envelope = {
-        "schema_version": "5.0-reg.1",
+        "schema_version": "5.1-reg.1",
         "agent_id": "A07",
         "run_id": "r",
         "task_id": "t",
