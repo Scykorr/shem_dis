@@ -99,7 +99,16 @@ class PacketBuilder:
                         "status": row["status"],
                     }
                 )
-        artifacts = extra_artifacts or []
+        artifacts = list(extra_artifacts or [])
+        if agent_id == "A03":
+            artifacts.append(self._media_profile(project["project_id"], include_holdout, packet_limit))
+            evidence = self.evidence.list_for_packet(
+                project["project_id"],
+                kinds=["media"],
+                include_holdout=include_holdout,
+                limit=packet_limit,
+                stratified=True,
+            )
         envelope = {
             "schema_version": "5.0-reg.1",
             "agent_id": agent_id,
@@ -119,3 +128,34 @@ class PacketBuilder:
         }
         self.library.validate(agent_id, "input", envelope)
         return envelope
+
+    def _media_profile(self, project_id: str, include_holdout: bool, packet_limit: int) -> dict[str, Any]:
+        rows = self.evidence.list_for_packet(
+            project_id,
+            kinds=["media"],
+            include_holdout=include_holdout,
+            limit=100000,
+        )
+        by_month: dict[str, int] = {}
+        by_source: dict[str, int] = {}
+        by_origin: dict[str, int] = {}
+        for item in rows:
+            month = str(item.get("period") or "")[:7]
+            by_month[month] = by_month.get(month, 0) + 1
+            by_source[item.get("source_id") or ""] = by_source.get(item.get("source_id") or "", 0) + 1
+            by_origin[item.get("origin_group") or ""] = by_origin.get(item.get("origin_group") or "", 0) + 1
+        top_sources = sorted(by_source.items(), key=lambda kv: kv[1], reverse=True)[:10]
+        top_stories = sorted(by_origin.items(), key=lambda kv: kv[1], reverse=True)[:10]
+        return {
+            "kind": "media_profile",
+            "artifact_id": f"MEDIA-{project_id}",
+            "version": 1,
+            "payload": {
+                "n_total": len(rows),
+                "packet_limit": packet_limit,
+                "by_month": by_month,
+                "top_sources": [{"source_id": k, "n": v} for k, v in top_sources],
+                "top_origin_groups": [{"origin_group": k, "n": v} for k, v in top_stories],
+                "note": "Сводка построена по всему разрешённому корпусу; в evidence передана стратифицированная выборка.",
+            },
+        }

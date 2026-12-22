@@ -45,11 +45,27 @@ class Orchestrator:
     ) -> dict[str, Any]:
         project = self.projects.get(project_id)
         run_id = new_id("RUN")
+        import os
+
         profile = profile or {
             "id": "default",
             "mode": provider_mode,
-            "provider_kind": "mock" if provider_mode == "MOCK" else provider_mode.lower(),
-            "model_id": "mock-mahd-5.0" if provider_mode == "MOCK" else "unset",
+            "provider_kind": (
+                "mock"
+                if provider_mode == "MOCK"
+                else ("ollama" if provider_mode == "LOCAL" else provider_mode.lower())
+            ),
+            "base_url": os.environ.get("MAHD_LOCAL_BASE_URL", "http://127.0.0.1:11434/v1")
+            if provider_mode == "LOCAL"
+            else None,
+            "model_id": (
+                "mock-mahd-5.0"
+                if provider_mode == "MOCK"
+                else os.environ.get("MAHD_LOCAL_MODEL", "unset")
+                if provider_mode == "LOCAL"
+                else "unset"
+            ),
+            "timeout_s": float(os.environ.get("MAHD_LOCAL_TIMEOUT_S", "180" if provider_mode == "LOCAL" else "60")),
             "prompt_profile": "full",
             "supports_json_schema": provider_mode == "MOCK",
         }
@@ -219,7 +235,7 @@ class Orchestrator:
         mock_script: dict | None = None,
         allow_external: bool = False,
         transfer_confirmed: bool = False,
-        classification: str = "open_aggregated",
+        classification: str | None = None,
     ) -> dict[str, Any]:
         run = self.get_run(run_id)
         if run["status"] == "PAUSED":
@@ -233,6 +249,10 @@ class Orchestrator:
             return {"task": accepted, "reused": True, "output": json.loads(artifact["payload_json"]) if artifact else None}
 
         project = self.projects.get(run["project_id"])
+        from app.data.importer import DataManager
+
+        if classification is None:
+            classification = DataManager(self.db, self.data_dir / "projects").project_classification(run["project_id"])
         task_id = new_id("TASK")
         prefix = {"A01": "OBS", "A02": "OBS", "A03": "OBS", "A04": "P", "A05": "H", "A09": "C", "A10": "REP"}.get(agent_id, "ID")
         reserved = [new_id(prefix) for _ in range(12)]
@@ -523,19 +543,47 @@ class Orchestrator:
         if run["status"] == "PLAN_LOCKED":
             self.transition(run_id, "TESTING", actor="researcher")
         records = [json.loads(r["payload_json"]) for r in holdout]
-        frame = pd.DataFrame(records) if records else pd.DataFrame()
         plan = json.loads(row["payload_json"])
+        from app.stats.holdout import HoldoutFilterError, isolate_holdout_frame
+
+        isolation: dict[str, Any] = {}
+        try:
+            frame, isolation = isolate_holdout_frame(records, plan)
+        except HoldoutFilterError as exc:
+            test_id = new_id("TEST")
+            payload = {
+                "test_id": test_id,
+                "plan_id": plan_id,
+                "calc_ids": [],
+                "independent_evidence_ids": [],
+                "outcome": "INCONCLUSIVE",
+                "interpretation": str(exc),
+                "limits": ["расчёт заблокирован: нельзя смешивать несоизмеримые ряды"],
+                "completed_at": utcnow(),
+                "plan_hash": plan_hash,
+            }
+            with self.db.transaction() as conn:
+                conn.execute(
+                    "INSERT INTO test_results(test_id, plan_id, run_id, payload_json, created_at) VALUES (?, ?, ?, ?, ?)",
+                    (test_id, plan_id, run_id, json.dumps(payload, ensure_ascii=False), utcnow()),
+                )
+            self.registry.set_state(run_id, row["hypothesis_id"], row["hypothesis_version"], "INCONCLUSIVE")
+            return payload
         if frame.empty:
             outcome = "INCONCLUSIVE"
             calc = None
             interpretation = "Недостаточно контрольных данных; статус не является опровержением."
         else:
+            method = plan.get("method_id") if plan.get("method_id") in {"descriptive", "dynamics", "pearson", "spearman"} else "descriptive"
+            params = {"column": "value", "time": "period_start"}
+            params.update(plan.get("params") or {})
             calc = self.stats.run(
                 project_id=run["project_id"],
                 run_id=run_id,
-                method_id=plan.get("method_id") if plan.get("method_id") in {"descriptive", "dynamics", "pearson", "spearman"} else "descriptive",
+                method_id=method,
                 frame=frame,
-                params={"column": "value", "time": "period_start"},
+                params=params,
+                filters=isolation.get("filters") or {},
                 dataset_hash=plan_hash,
                 partition_used="holdout",
                 exploratory=False,
@@ -550,7 +598,7 @@ class Orchestrator:
             "independent_evidence_ids": [],
             "outcome": outcome,
             "interpretation": interpretation,
-            "limits": ["причинность не устанавливается автоматически"],
+            "limits": ["причинность не устанавливается автоматически", json.dumps(isolation, ensure_ascii=False)],
             "completed_at": utcnow(),
             "plan_hash": plan_hash,
         }

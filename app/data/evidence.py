@@ -74,6 +74,7 @@ class EvidenceStore:
         kinds: list[str] | None = None,
         include_holdout: bool = False,
         limit: int = 40,
+        stratified: bool = False,
     ) -> list[dict[str, Any]]:
         sql = "SELECT * FROM evidence WHERE project_id = ?"
         params: list[Any] = [project_id]
@@ -83,9 +84,13 @@ class EvidenceStore:
             placeholders = ",".join("?" for _ in kinds)
             sql += f" AND kind IN ({placeholders})"
             params.extend(kinds)
-        sql += " ORDER BY evidence_id LIMIT ?"
-        params.append(limit)
+        sql += " ORDER BY period, evidence_id"
         rows = self.db.execute(sql, tuple(params))
+        if stratified and len(rows) > limit:
+            step = max(1, len(rows) // limit)
+            rows = rows[::step][:limit]
+        else:
+            rows = rows[:limit]
         result = []
         for row in rows:
             item = dict(row)
