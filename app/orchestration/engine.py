@@ -207,7 +207,7 @@ class Orchestrator:
             secret_ref=raw.get("secret_ref"),
             temperature=raw.get("temperature", 0.0),
             max_output_tokens=raw.get("max_output_tokens", 2000),
-            timeout_s=raw.get("timeout_s", 60),
+            timeout_s=float(raw.get("timeout_s") or (180 if raw.get("mode", run["provider_mode"]) == "LOCAL" else 60)),
             max_retries=raw.get("max_retries", 2),
             supports_json_schema=raw.get("supports_json_schema", raw.get("mode") == "MOCK"),
             supports_seed=raw.get("supports_seed", False),
@@ -320,7 +320,9 @@ class Orchestrator:
                 break
             except (ProviderError, ApplicationValidationError, Exception) as exc:
                 last_error = str(exc)
-                retryable = isinstance(exc, (ApplicationValidationError, ProviderError))
+                retryable = isinstance(exc, ApplicationValidationError) or (
+                    isinstance(exc, ProviderError) and exc.retryable
+                )
                 with self.db.transaction() as conn:
                     conn.execute(
                         "UPDATE attempts SET status='FAILED', error=?, finished_at=? WHERE attempt_id=?",

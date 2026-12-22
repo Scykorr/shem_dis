@@ -75,7 +75,12 @@ class HttpJsonClient:
                 verify=self.verify,
                 follow_redirects=False,
             ) as client:
-                response = client.request(method, url, headers=headers, json=json_body)
+                request_headers = dict(headers or {})
+                content = None
+                if json_body is not None:
+                    content = json.dumps(json_body, ensure_ascii=False, separators=(",", ":")).encode("utf-8")
+                    request_headers.setdefault("Content-Type", "application/json")
+                response = client.request(method, url, headers=request_headers or None, content=content)
                 if response.is_redirect:
                     location = response.headers.get("location", "")
                     if local_mode:

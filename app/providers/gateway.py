@@ -1,7 +1,6 @@
 from __future__ import annotations
 
 import json
-import time
 from typing import Any
 
 from app.agents.contracts import ContractLibrary
@@ -15,6 +14,11 @@ from app.providers.redact import redact_secrets, redact_text
 class BudgetExceeded(ProviderError):
     def __init__(self, message: str = "Достигнут бюджет запуска"):
         super().__init__(message, "BUDGET")
+
+
+def dumps_prompt_json(payload: Any) -> str:
+    """Lossless compact JSON for LLM messages: same fields, no pretty-print whitespace."""
+    return json.dumps(payload, ensure_ascii=False, separators=(",", ":"))
 
 
 class ModelGateway:
@@ -46,7 +50,7 @@ class ModelGateway:
         schema = compiled["response_schema"] if profile.prompt_profile in {"full", "compact"} else None
         messages = [
             {"role": "system", "content": compiled["system_instruction"]},
-            {"role": "user", "content": json.dumps(envelope, ensure_ascii=False)},
+            {"role": "user", "content": dumps_prompt_json(envelope)},
         ]
         request = GenerationRequest(
             run_id=envelope["run_id"],
@@ -67,27 +71,19 @@ class ModelGateway:
             },
         )
         provider = self.build_provider(profile, allow_external=allow_external, mock_script=mock_script)
-        attempts = 0
-        last_error: ProviderError | None = None
-        max_retries = min(profile.max_retries, 2)
-        while attempts <= max_retries:
-            attempts += 1
-            try:
-                response = provider.generate(request)
-                self._account(budget, response)
-                parsed = response.parsed_json
-                if parsed is None:
-                    raise ProviderError("Ответ не является JSON-объектом", "INVALID_JSON", retryable=True)
-                return response, parsed
-            except ProviderError as exc:
-                last_error = exc
-                budget.setdefault("attempts", []).append(
-                    {"status": exc.status, "message": redact_text(str(exc)), "retryable": exc.retryable}
-                )
-                if not exc.retryable or attempts > max_retries:
-                    raise
-                time.sleep(min(0.05 * attempts, 0.2))
-        raise last_error or ProviderError("Неизвестная ошибка генерации", "ERROR")
+        # Повторы владеет оркестратор: один вызов провайдера на попытку задания.
+        try:
+            response = provider.generate(request)
+            self._account(budget, response)
+            parsed = response.parsed_json
+            if parsed is None:
+                raise ProviderError("Ответ не является JSON-объектом", "INVALID_JSON", retryable=True)
+            return response, parsed
+        except ProviderError as exc:
+            budget.setdefault("attempts", []).append(
+                {"status": exc.status, "message": redact_text(str(exc)), "retryable": exc.retryable}
+            )
+            raise
 
     def _assert_budget(self, budget: dict[str, Any]) -> None:
         limit = budget.get("output_tokens_limit")

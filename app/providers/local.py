@@ -13,6 +13,37 @@ from app.providers.http_client import (
 )
 from app.providers.redact import redact_text
 
+ERROR_DETAIL_LIMIT = 400
+
+
+def extract_server_error_detail(response) -> str:
+    detail = ""
+    try:
+        payload = response.json()
+    except Exception:
+        payload = None
+    if isinstance(payload, dict):
+        err = payload.get("error")
+        if isinstance(err, dict):
+            detail = str(err.get("message") or err.get("error") or "")
+        elif isinstance(err, str):
+            detail = err
+        elif payload.get("message"):
+            detail = str(payload.get("message"))
+    if not detail:
+        detail = getattr(response, "text", "") or ""
+    detail = redact_text(str(detail)).strip().replace("\r", " ").replace("\n", " ")
+    if len(detail) > ERROR_DETAIL_LIMIT:
+        detail = detail[:ERROR_DETAIL_LIMIT].rstrip() + "…"
+    return detail
+
+
+def with_server_detail(prefix: str, response) -> str:
+    detail = extract_server_error_detail(response)
+    if detail:
+        return f"{prefix}: {detail}"
+    return prefix
+
 
 class LocalAdapter:
     """LOCAL: Ollama или OpenAI-совместимый локальный сервер. Без внешней сети и без fallback."""
@@ -129,6 +160,8 @@ class LocalAdapter:
             body["response_format"] = {"type": "json_object"}
             omitted.append("json_schema")
         started = time.perf_counter()
+        timeout = float(request.timeout_s or self.profile.timeout_s or 180.0)
+        self.client.timeout_s = timeout
         response = self.client.request(
             "POST",
             self._url("chat/completions"),
@@ -139,14 +172,28 @@ class LocalAdapter:
         )
         latency = int((time.perf_counter() - started) * 1000)
         if response.status_code == 429:
-            raise ProviderError("Локальный сервер вернул 429", "RATE_LIMIT", retryable=True, http_status=429)
+            raise ProviderError(
+                with_server_detail("Локальный сервер вернул 429", response),
+                "RATE_LIMIT",
+                retryable=True,
+                http_status=429,
+            )
         if response.status_code in {401, 403}:
-            raise ProviderError("Ошибка доступа к локальному серверу", "AUTH", http_status=response.status_code)
+            raise ProviderError(
+                with_server_detail("Ошибка доступа к локальному серверу", response),
+                "AUTH",
+                http_status=response.status_code,
+            )
         if response.status_code >= 500:
-            raise ProviderError("Локальный сервер вернул 5xx", "SERVER", retryable=True, http_status=response.status_code)
+            raise ProviderError(
+                with_server_detail("Локальный сервер вернул 5xx", response),
+                "SERVER",
+                retryable=True,
+                http_status=response.status_code,
+            )
         if response.status_code >= 400:
             raise ProviderError(
-                f"Локальный запрос отклонён: HTTP {response.status_code}",
+                with_server_detail(f"Локальный запрос отклонён: HTTP {response.status_code}", response),
                 "HTTP",
                 http_status=response.status_code,
             )

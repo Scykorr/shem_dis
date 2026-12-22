@@ -51,6 +51,17 @@ def start_stub(state: StubState) -> tuple[HTTPServer, str]:
             if state.mode == "429":
                 self._send(429, {"error": "rate"})
                 return
+            if state.mode == "400":
+                self._send(
+                    400,
+                    {
+                        "error": {
+                            "message": "request (16460 tokens) exceeds the available context size (16384 tokens)",
+                            "type": "invalid_request_error",
+                        }
+                    },
+                )
+                return
             if state.mode == "401":
                 self._send(401, {"error": "auth"})
                 return
