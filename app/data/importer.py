@@ -7,9 +7,13 @@ from typing import Any
 
 import pandas as pd
 
+from app.data.classification import normalize_classification
+from app.data.excel import read_xlsx_with_hyperlinks
 from app.data.locale import parse_date, parse_number
+from app.data.pii import scan_rows
+from app.data.reshape import mapping_sources, resolve_mapping_value, wide_to_long
 from app.db import Database
-from app.hashing import sha256_file, sha256_json, sha256_text
+from app.hashing import sha256_file, sha256_json
 from app.ids import new_id, utcnow
 
 STAT_REQUIRED = [
@@ -26,16 +30,55 @@ STAT_REQUIRED = [
     "locator",
 ]
 
+DATE_FIELDS = {
+    "period_start",
+    "period_end",
+    "period",
+    "date",
+    "fieldwork_start",
+    "fieldwork_end",
+    "reference_start",
+    "reference_end",
+    "field_start",
+    "field_end",
+}
+
 
 class ImportError_(ValueError):
     pass
 
 
+def _json_safe(value: Any) -> Any:
+    if value is None or isinstance(value, (str, int, float, bool)):
+        return value
+    if hasattr(value, "isoformat"):
+        try:
+            parsed = parse_date(value)
+            return parsed or str(value)
+        except Exception:
+            return str(value)
+    if hasattr(value, "item"):
+        try:
+            return _json_safe(value.item())
+        except Exception:
+            return str(value)
+    return str(value)
+
+
+def _stringify_frame(df: pd.DataFrame) -> pd.DataFrame:
+    out = df.copy()
+    out.columns = [str(c) for c in out.columns]
+    return out.where(pd.notna(out), "")
+
+
 def read_table(path: Path) -> dict[str, pd.DataFrame]:
     suffix = path.suffix.lower()
     if suffix == ".csv":
-        return {"csv": pd.read_csv(path, dtype=str, keep_default_na=False)}
-    if suffix in {".xlsx", ".xls"}:
+        return {"csv": pd.read_csv(path, dtype=str, keep_default_na=False, encoding="utf-8-sig")}
+    if suffix == ".xlsx":
+        tables = read_xlsx_with_hyperlinks(path)
+        return {name: _stringify_frame(df) for name, df in tables.items()}
+    if suffix == ".xls":
         book = pd.read_excel(path, sheet_name=None, dtype=str)
         return {name: df.fillna("") for name, df in book.items()}
     if suffix == ".json":
@@ -55,12 +98,13 @@ def preview_file(path: Path) -> dict[str, Any]:
     tables = read_table(path)
     sheets = []
     for name, df in tables.items():
+        sample = df.head(8).astype(str).to_dict(orient="records")
         sheets.append(
             {
                 "sheet": name,
                 "columns": [str(c) for c in df.columns],
                 "n_rows": int(len(df)),
-                "sample": df.head(8).to_dict(orient="records"),
+                "sample": sample,
             }
         )
     return {"path": str(path), "sheets": sheets, "sha256": sha256_file(path)}
@@ -85,14 +129,18 @@ class DataManager:
         file_path: Path,
         kind: str,
         title: str,
-        mapping: dict[str, str],
+        mapping: dict[str, Any],
         locale: dict[str, str] | None = None,
         classification: str = "open_aggregated",
         provenance: str = "user_upload",
         license_or_access: str = "исследовательский доступ",
         sheet: str | None = None,
+        wide_to_long_mode: bool = False,
+        wide_id_columns: list[str] | None = None,
+        wide_value_columns: list[str] | None = None,
     ) -> dict[str, Any]:
         locale = locale or {"decimal": ".", "date_format": ""}
+        classification = normalize_classification(classification)
         file_path = Path(file_path)
         original_hash = sha256_file(file_path)
         source_id = new_id("S")
@@ -107,6 +155,9 @@ class DataManager:
         if sheet_name not in tables:
             raise ImportError_(f"Лист {sheet_name} не найден")
         df = tables[sheet_name]
+        if wide_to_long_mode:
+            df = wide_to_long(df, id_columns=wide_id_columns, value_columns=wide_value_columns)
+            df = _stringify_frame(df)
         preview_columns = [str(c) for c in df.columns]
 
         normalized_rows: list[dict[str, Any]] = []
@@ -115,12 +166,24 @@ class DataManager:
         seen_hashes: set[str] = set()
         duplicates = 0
         missing = 0
+        mapped_rows_for_pii: list[dict[str, Any]] = []
 
         for idx, raw in enumerate(df.to_dict(orient="records"), start=2):
             mapped: dict[str, Any] = {}
             for target, source_col in mapping.items():
-                mapped[target] = raw.get(source_col, "")
+                mapped[target] = resolve_mapping_value(source_col, raw)
+            # сохранить гиперссылки/исходные поля, если они не попали в маппинг
+            for key, value in raw.items():
+                mapped.setdefault(f"raw_{key}", value)
             row_issues: list[str] = []
+            date_fmt = locale.get("date_format") or None
+            for field in DATE_FIELDS:
+                if field in mapped and mapped.get(field) not in (None, ""):
+                    parsed = parse_date(mapped.get(field), date_fmt)
+                    if parsed is None and field in {"period_start", "period_end", "fieldwork_start", "fieldwork_end"}:
+                        row_issues.append(f"некорректная дата {field}")
+                    elif parsed is not None:
+                        mapped[field] = parsed
             if kind == "statistics":
                 for field in STAT_REQUIRED:
                     if field not in mapping:
@@ -131,8 +194,8 @@ class DataManager:
                 if value is None:
                     missing += 1
                 mapped["value"] = value
-                start = parse_date(mapped.get("period_start"), locale.get("date_format") or None)
-                end = parse_date(mapped.get("period_end"), locale.get("date_format") or None)
+                start = parse_date(mapped.get("period_start"), date_fmt)
+                end = parse_date(mapped.get("period_end"), date_fmt)
                 if mapped.get("period_start") and start is None:
                     row_issues.append("некорректная дата period_start")
                 if mapped.get("period_end") and end is None:
@@ -145,8 +208,21 @@ class DataManager:
                     row_issues.append("неизвестная единица")
                 if not mapped.get("region"):
                     row_issues.append("не указана территория")
+            elif kind in {"sociology", "media"}:
+                if "value" in mapped:
+                    parsed_value = parse_number(mapped.get("value"), locale.get("decimal", "."))
+                    if mapped.get("value") not in (None, "") and parsed_value is None and kind == "sociology":
+                        # диапазон вроде 37..38 не является точечным значением
+                        mapped["value_raw"] = mapped.get("value")
+                    elif parsed_value is not None:
+                        mapped["value"] = parsed_value
+                    elif mapped.get("value") in (None, ""):
+                        missing += 1
+                        mapped["value"] = None
             mapped["_locator"] = mapped.get("locator") or f"{dest.name}:{idx}"
-            record_hash = sha256_json({k: mapped[k] for k in sorted(mapped) if not k.startswith("_")})
+            mapped = {k: _json_safe(v) for k, v in mapped.items()}
+            mapped_rows_for_pii.append(mapped)
+            record_hash = sha256_json({k: mapped[k] for k in sorted(mapped) if not str(k).startswith("_") and not str(k).startswith("raw_")})
             origin_group = str(mapped.get("origin_group") or mapped.get("story_id") or record_hash[:16])
             if record_hash in seen_hashes:
                 duplicates += 1
@@ -167,6 +243,14 @@ class DataManager:
                 }
             )
 
+        pii = scan_rows(mapped_rows_for_pii) if kind == "media" else {"pii_detected": False, "pii_types": [], "n_pii_rows": 0}
+        if pii.get("pii_detected"):
+            issues.append(
+                "Обнаружены возможные ПДн (телефон/e-mail). Для внешней передачи укажите classification=restricted или personal."
+            )
+            if classification in {"open_aggregated", "open", "deidentified_aggregated"}:
+                issues.append("Классификация источника не соответствует найденным ПДн; отправка во внешний API должна быть запрещена.")
+
         quality = {
             "n_input": int(len(df)),
             "n_normalized": len(normalized_rows),
@@ -178,11 +262,15 @@ class DataManager:
             "columns": preview_columns,
             "original_sha256": original_hash,
             "sheet": sheet_name,
+            "wide_to_long": wide_to_long_mode,
+            "classification": classification,
+            "mapping_sources": sorted(mapping_sources(mapping)),
+            "pii": pii,
         }
         dataset_id = new_id("D")
         normalized_hash = sha256_json([r["payload"] for r in normalized_rows])
         norm_path = self.project_dir(project_id) / "normalized" / f"{dataset_id}.json"
-        norm_path.write_text(json.dumps(normalized_rows, ensure_ascii=False, indent=2), encoding="utf-8")
+        norm_path.write_text(json.dumps(normalized_rows, ensure_ascii=False, indent=2, default=str), encoding="utf-8")
 
         with self.db.transaction() as conn:
             conn.execute(
@@ -225,7 +313,7 @@ class DataManager:
                     normalized_hash,
                     json.dumps(mapping, ensure_ascii=False),
                     json.dumps(locale, ensure_ascii=False),
-                    json.dumps(quality, ensure_ascii=False),
+                    json.dumps(quality, ensure_ascii=False, default=str),
                     "normalized",
                     utcnow(),
                 ),
@@ -242,7 +330,7 @@ class DataManager:
                         row["record_hash"],
                         row["origin_group"],
                         None,
-                        json.dumps(row["payload"], ensure_ascii=False),
+                        json.dumps(row["payload"], ensure_ascii=False, default=str),
                     ),
                 )
         return {
@@ -268,3 +356,9 @@ class DataManager:
             item["payload"] = json.loads(item.pop("payload_json"))
             result.append(item)
         return result
+
+    def project_classification(self, project_id: str) -> str:
+        from app.data.classification import most_restrictive
+
+        rows = self.db.execute("SELECT classification FROM sources WHERE project_id = ?", (project_id,))
+        return most_restrictive([row["classification"] for row in rows])
