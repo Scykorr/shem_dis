@@ -14,7 +14,7 @@ for i in range(1,12):
     assert not v.is_valid(dict(valid,status='OK'))
     assert not v.is_valid(dict(valid,limitations=[]))
     for profile in ('full','compact'):
-        compiled=json.loads(subprocess.check_output([sys.executable,str(ROOT/'compile_prompt.py'),role,profile],text=True))
+        compiled=json.loads(subprocess.check_output([sys.executable,str(ROOT/'compile_prompt.py'),role,profile], encoding='utf-8'))
         Draft202012Validator.check_schema(compiled['response_schema'])
         Draft202012Validator(compiled['response_schema']).validate(valid)
 for direction in ('input','output'):

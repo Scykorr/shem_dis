@@ -19,4 +19,6 @@ if profile=='compact':
 instruction=(ROOT/'prompts/common.txt').read_text(encoding='utf-8')+'\n'+(ROOT/'prompts'/f'{agent}.txt').read_text(encoding='utf-8')
 if agent=='A07':
     instruction+='\nОбязательные якоря оценивания: '+(ROOT/'rubric.json').read_text(encoding='utf-8')
+if hasattr(sys.stdout, "reconfigure"):
+    sys.stdout.reconfigure(encoding="utf-8")
 print(json.dumps({'system_instruction':instruction,'response_schema':schema,'prompt_hash':hashlib.sha256(instruction.encode()).hexdigest(),'profile':profile},ensure_ascii=False))

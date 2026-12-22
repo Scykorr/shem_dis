@@ -25,6 +25,40 @@ from tests.helpers_server import StubState, start_stub
 DEMO = Path(__file__).resolve().parents[2] / "demo"
 
 
+def _peak_rss_kb() -> int | None:
+    try:
+        import resource
+
+        return int(resource.getrusage(resource.RUSAGE_SELF).ru_maxrss)
+    except Exception:
+        pass
+    try:
+        import ctypes
+        from ctypes import wintypes
+
+        class PROCESS_MEMORY_COUNTERS(ctypes.Structure):
+            _fields_ = [
+                ("cb", wintypes.DWORD),
+                ("PageFaultCount", wintypes.DWORD),
+                ("PeakWorkingSetSize", ctypes.c_size_t),
+                ("WorkingSetSize", ctypes.c_size_t),
+                ("QuotaPeakPagedPoolUsage", ctypes.c_size_t),
+                ("QuotaPagedPoolUsage", ctypes.c_size_t),
+                ("QuotaPeakNonPagedPoolUsage", ctypes.c_size_t),
+                ("QuotaNonPagedPoolUsage", ctypes.c_size_t),
+                ("PagefileUsage", ctypes.c_size_t),
+                ("PeakPagefileUsage", ctypes.c_size_t),
+            ]
+
+        counters = PROCESS_MEMORY_COUNTERS()
+        counters.cb = ctypes.sizeof(PROCESS_MEMORY_COUNTERS)
+        handle = ctypes.windll.kernel32.GetCurrentProcess()
+        ctypes.windll.psapi.GetProcessMemoryInfo(handle, ctypes.byref(counters), counters.cb)
+        return int(counters.PeakWorkingSetSize / 1024)
+    except Exception:
+        return None
+
+
 @pytest.mark.acceptance
 def test_at_01_import_csv_xlsx_and_errors(env, tmp_path):
     mapping = json.loads((DEMO / "mapping.json").read_text(encoding="utf-8"))
@@ -427,11 +461,9 @@ def test_at_13_fifty_thousand_records(env, tmp_path):
     )
     assert len(packet["evidence"]) <= 40
     assert imported["original_hash"]
-    import resource
-
-    usage = resource.getrusage(resource.RUSAGE_SELF)
-    assert usage.ru_maxrss > 0
+    rss = _peak_rss_kb()
+    assert rss is None or rss > 0
     (tmp_path / "at13_resources.json").write_text(
-        json.dumps({"maxrss_kb": usage.ru_maxrss, "n": 50000, "packet": len(packet["evidence"])}, ensure_ascii=False),
+        json.dumps({"maxrss_kb": rss, "n": 50000, "packet": len(packet["evidence"])}, ensure_ascii=False),
         encoding="utf-8",
     )

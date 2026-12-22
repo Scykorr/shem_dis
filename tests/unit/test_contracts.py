@@ -19,6 +19,7 @@ def test_original_validate_contracts_script():
         cwd=str(CONTRACTS_DIR),
         capture_output=True,
         text=True,
+        encoding="utf-8",
         check=False,
     )
     assert result.returncode == 0, result.stdout + result.stderr
