@@ -20,6 +20,12 @@ source .venv/bin/activate   # Windows: .venv\Scripts\activate
 python -m pip install -r requirements.lock
 ```
 
+Lock-файлы совместимы с Python 3.11 и 3.12+: `contourpy<1.4`, `numpy<2.5`, `scipy<1.18`. Проверка контрактов не требует `PYTHONUTF8=1`:
+
+```bash
+python contracts/validate_contracts.py
+```
+
 Обновление lock-файла после согласованного изменения зависимостей:
 
 ```bash
@@ -42,8 +48,15 @@ docker compose up --build
 
 1. Установите Ollama и загрузите модель заранее. Приложение модели не скачивает.
 2. Проверьте: `http://127.0.0.1:11434/v1`.
-3. В профиле укажите `mode=LOCAL`, `provider_kind=ollama`, `model_id`.
+3. В профиле укажите `mode=LOCAL`, `provider_kind=ollama`, `model_id`. Для крупной локальной модели задайте тайм-аут 180 с.
 4. Выполните `POST /api/providers/check`.
+5. Прогон из командной строки:
+
+```bash
+python -m app.cli run --project-id <ID> --provider LOCAL --base-url http://127.0.0.1:11434/v1 --model my-qwen:latest --timeout 180 --approve-data --analyze
+```
+
+Переменные окружения: `MAHD_LOCAL_BASE_URL`, `MAHD_LOCAL_MODEL`, `MAHD_LOCAL_TIMEOUT_S`. Адаптер снимает markdown-ограждения и блоки `<think>` перед разбором JSON.
 
 Если модель не установлена, возвращается явная ошибка. Переключение на EXTERNAL_API запрещено.
 

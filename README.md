@@ -26,7 +26,7 @@
 
 ## Быстрый старт
 
-Требуется Python 3.11+ (проверено на 3.12). Windows 10/11 и Linux x86-64.
+Требуется Python 3.11+ (совместимо с 3.11 и 3.12). Windows 10/11 и Linux x86-64.
 
 ```bash
 python -m venv .venv
@@ -37,6 +37,12 @@ source .venv/bin/activate
 
 python -m pip install -r requirements.lock
 python -m app.cli serve
+```
+
+Прогон LOCAL/Ollama:
+
+```bash
+python -m app.cli run --project-id <ID> --provider LOCAL --base-url http://127.0.0.1:11434/v1 --model my-qwen:latest --timeout 180
 ```
 
 Откройте в браузере: http://127.0.0.1:8000
