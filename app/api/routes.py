@@ -34,6 +34,9 @@ class RunIn(BaseModel):
     project_id: str
     mode: str = "M"
     provider_mode: str = "MOCK"
+    base_url: str | None = None
+    model_id: str | None = None
+    timeout_s: float | None = None
 
 
 class DecisionIn(BaseModel):
@@ -94,6 +97,24 @@ def export_project(project_id: str):
     return container()["projects"].export_project(project_id)
 
 
+@router.post("/projects/{project_id}/preview")
+async def preview_data(project_id: str, file: UploadFile = File(...)):
+    from app.data.importer import preview_file
+
+    settings = container()["settings"]
+    dest = settings.data_dir / "uploads"
+    dest.mkdir(parents=True, exist_ok=True)
+    path = dest / file.filename
+    path.write_bytes(await file.read())
+    try:
+        preview = preview_file(path)
+    except Exception as exc:
+        raise HTTPException(400, str(exc))
+    preview["project_id"] = project_id
+    preview["upload_path"] = str(path)
+    return preview
+
+
 @router.post("/projects/{project_id}/import")
 async def import_data(
     project_id: str,
@@ -102,7 +123,13 @@ async def import_data(
     title: str = Form("Источник"),
     mapping_json: str = Form(...),
     decimal: str = Form("."),
+    sheet: str | None = Form(None),
+    date_format: str = Form(""),
+    classification: str = Form("open_aggregated"),
+    wide_to_long: str = Form("false"),
 ):
+    from app.data.classification import ClassificationError, normalize_classification
+
     settings = container()["settings"]
     dest = settings.data_dir / "uploads"
     dest.mkdir(parents=True, exist_ok=True)
@@ -110,15 +137,19 @@ async def import_data(
     path.write_bytes(await file.read())
     mapping = json.loads(mapping_json)
     try:
+        classification = normalize_classification(classification)
         result = container()["data"].import_source(
             project_id=project_id,
             file_path=path,
             kind=kind,
             title=title,
             mapping=mapping,
-            locale={"decimal": decimal, "date_format": ""},
+            locale={"decimal": decimal, "date_format": date_format},
+            classification=classification,
+            sheet=sheet or None,
+            wide_to_long_mode=str(wide_to_long).lower() in {"1", "true", "yes", "on"},
         )
-    except Exception as exc:
+    except (ClassificationError, Exception) as exc:
         raise HTTPException(400, str(exc))
     return result
 
@@ -146,7 +177,21 @@ def split_project(project_id: str, holdout_from: str | None = None, validation_f
 
 @router.post("/runs")
 def create_run(body: RunIn):
-    return container()["orch"].create_run(body.project_id, mode=body.mode, provider_mode=body.provider_mode)
+    profile = None
+    if body.provider_mode == "LOCAL":
+        profile = {
+            "id": "local",
+            "mode": "LOCAL",
+            "provider_kind": "ollama",
+            "base_url": body.base_url or "http://127.0.0.1:11434/v1",
+            "model_id": body.model_id or "unset",
+            "timeout_s": body.timeout_s or 180,
+            "prompt_profile": "full",
+            "supports_json_schema": False,
+        }
+    return container()["orch"].create_run(
+        body.project_id, mode=body.mode, provider_mode=body.provider_mode, profile=profile
+    )
 
 
 @router.get("/runs/{run_id}")

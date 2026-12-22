@@ -8,7 +8,50 @@
 </section>
 <section class="card">
   <h2>Данные</h2>
-  <p>Импорт CSV/XLSX выполняется через API <code>POST /api/projects/{{ project.project_id }}/import</code> с предварительным просмотром и маппингом. Исходник сохраняется с SHA-256.</p>
+  <p>Загрузите CSV/XLSX, выберите лист, вид данных, классификацию и маппинг. Исходник сохраняется с SHA-256. Для ПДн укажите <code>restricted</code> или <code>personal</code>.</p>
+  <form method="post" action="/ui/projects/{{ project.project_id }}/preview" enctype="multipart/form-data">
+    <label>Файл для просмотра листов <input type="file" name="file" required></label>
+    <button type="submit">Показать листы и колонки</button>
+  </form>
+  {% if preview %}
+    <p>Листы: {% for s in preview.sheets %}{{ s.sheet }} ({{ s.n_rows }} строк; {{ s.columns|join(", ") }}){% if not loop.last %}; {% endif %}{% endfor %}</p>
+  {% endif %}
+  <form method="post" action="/ui/projects/{{ project.project_id }}/import" enctype="multipart/form-data">
+    <label>Файл <input type="file" name="file" required></label>
+    <label>Название источника <input name="title" value="Источник"></label>
+    <label>Лист Excel <input name="sheet" placeholder="например, Годовые данные"></label>
+    <label>Вид
+      <select name="kind">
+        <option value="statistics">статистика</option>
+        <option value="sociology">социология</option>
+        <option value="media">медиа</option>
+        <option value="literature">литература</option>
+      </select>
+    </label>
+    <label>Классификация
+      <select name="classification">
+        <option value="open_aggregated">open_aggregated</option>
+        <option value="deidentified_aggregated">deidentified_aggregated</option>
+        <option value="restricted">restricted</option>
+        <option value="personal">personal</option>
+        <option value="confidential">confidential</option>
+        <option value="unknown">unknown</option>
+      </select>
+    </label>
+    <label>Формат даты <input name="date_format" placeholder="%Y-%m-%d %H:%M:%S"></label>
+    <label>Десятичный разделитель <input name="decimal" value="."></label>
+    <label><input type="checkbox" name="wide_to_long" value="1"> Развернуть широкую таблицу в длинный формат</label>
+    <label>Маппинг JSON
+      <textarea name="mapping_json" rows="8">{"indicator_code":"indicator_code","indicator_name":"indicator_name","value":"value","unit":"unit","region":{"$const":"Учебный регион"},"period_start":"period_start","period_end":"period_end","periodicity":"periodicity","version":"version","source":"source","locator":"locator"}</textarea>
+    </label>
+    <button type="submit">Импортировать</button>
+  </form>
+  {% for d in datasets %}
+    <form method="post" action="/ui/datasets/{{ d.dataset_id }}/approve">
+      <input type="hidden" name="project_id" value="{{ project.project_id }}">
+      <button type="submit">Утвердить набор {{ d.dataset_id }} ({{ d.status }})</button>
+    </form>
+  {% endfor %}
   <table>
     <thead><tr><th>Источник</th><th>Вид</th><th>Хеш</th><th>Класс</th></tr></thead>
     <tbody>
@@ -38,6 +81,9 @@
         <option value="EXTERNAL_API">EXTERNAL_API</option>
       </select>
     </label>
+    <label>LOCAL base_url <input name="base_url" value="http://127.0.0.1:11434/v1"></label>
+    <label>LOCAL model_id <input name="model_id" placeholder="my-qwen:latest"></label>
+    <label>Тайм-аут, с <input name="timeout_s" value="180"></label>
     <button type="submit">Создать прогон</button>
   </form>
   <table>
