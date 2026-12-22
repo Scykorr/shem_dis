@@ -137,7 +137,7 @@ class ReportBuilder:
                 "project_id": project_id,
                 "state": state,
                 "label": mark_unapproved(state),
-                "schema_version": "5.0-reg.1",
+                "schema_version": "5.1-reg.1",
                 "secrets_excluded": True,
                 "report_hash": sha256_json(payload),
             },

@@ -22,7 +22,7 @@ class ModelProfile:
     supports_seed: bool = False
     pricing: dict[str, float] | None = None
     allowlisted_host: list[str] = field(default_factory=lambda: ["127.0.0.1", "localhost", "::1"])
-    prompt_version: str = "5.0-reg.1"
+    prompt_version: str = "5.1-reg.1"
     prompt_profile: str = "full"
     seed: int | None = None
 

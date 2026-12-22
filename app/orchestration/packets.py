@@ -97,6 +97,13 @@ class PacketBuilder:
                         "software_version": row["software_version"],
                         "script_hash": row["script_hash"],
                         "status": row["status"],
+                        "block_ids": ["general"],
+                        "pair_id": None,
+                        "family_id": None,
+                        "partition": row["partition_used"] if row["partition_used"] in {"exploratory", "validation", "holdout", "reference"} else "exploratory",
+                        "coverage": None,
+                        "multiplicity_method": None,
+                        "diagnostics": [],
                     }
                 )
         artifacts = list(extra_artifacts or [])
@@ -110,7 +117,7 @@ class PacketBuilder:
                 stratified=True,
             )
         envelope = {
-            "schema_version": "5.0-reg.1",
+            "schema_version": "5.1-reg.1",
             "agent_id": agent_id,
             "run_id": run["run_id"],
             "task_id": task_id,
@@ -125,9 +132,46 @@ class PacketBuilder:
                 "packet_limit": packet_limit,
             },
             "approved_source_ids": self.evidence.approved_source_ids(project["project_id"]),
+            "dataset_context": self._dataset_context(project, run, evidence, phase, include_holdout),
         }
         self.library.validate(agent_id, "input", envelope)
         return envelope
+
+    def _dataset_context(self, project, run, evidence, phase, include_holdout) -> dict[str, Any]:
+        passport = project.get("passport") or {}
+        config = project.get("config") or {}
+        variant = passport.get("source_variant") or config.get("source_variant") or "A"
+        media_rows = self.db.execute(
+            "SELECT COUNT(*) AS n FROM evidence WHERE project_id=? AND kind='media'",
+            (project["project_id"],),
+        )
+        media_present = bool(media_rows and media_rows[0]["n"])
+        variable_ids = []
+        for item in evidence:
+            measurement = item.get("measurement") or {}
+            vid = measurement.get("variable_id")
+            if vid and vid not in variable_ids:
+                variable_ids.append(vid)
+        if not variable_ids:
+            variable_ids = [f"{project['project_id']}:none"]
+        stage = "INTRA_BLOCK" if phase == "ANALYSIS" else "GENERAL"
+        holdout_authorized = bool(include_holdout and phase in {"TESTING", "FINAL_VERIFY"})
+        ctx = {
+            "dataset_id": passport.get("dataset_id") or project["project_id"],
+            "dataset_hash": run.get("data_hash") or project["project_id"],
+            "source_variant": variant if variant in {"A", "B", "V"} else "A",
+            "media_availability": "PRESENT" if media_present else "ABSENT",
+            "ant_availability": "NOT_AVAILABLE",
+            "stage": stage,
+            "block_ids": ["general"],
+            "packet_id": f"{run['run_id']}:{phase}",
+            "manifest_hash": run.get("prompt_hash") or "manifest",
+            "allowed_variable_ids": variable_ids,
+            "allowed_pair_ids": [],
+            "allowed_family_ids": [],
+            "holdout_authorized": holdout_authorized,
+        }
+        return ctx
 
     def _media_profile(self, project_id: str, include_holdout: bool, packet_limit: int) -> dict[str, Any]:
         rows = self.evidence.list_for_packet(

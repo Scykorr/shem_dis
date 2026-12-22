@@ -62,6 +62,47 @@ def detect_injection(envelope: dict[str, Any]) -> bool:
     return any(n in blob for n in needles)
 
 
+def _ensure_51(envelope: dict[str, Any], payload: dict[str, Any]) -> dict[str, Any]:
+    output = payload.get("output")
+    if not isinstance(output, dict):
+        return payload
+    ctx = envelope.get("dataset_context") or {}
+    block_ids = list(ctx.get("block_ids") or ["general"])
+    for req in output.get("calculation_requests") or []:
+        req.setdefault("block_ids", block_ids)
+        req.setdefault("pair_id", None)
+        req.setdefault("family_id", None)
+        req.setdefault("partition", "exploratory")
+        req.setdefault("comparison_basis", None)
+    for hyp in output.get("hypotheses") or []:
+        hyp.setdefault("block_ids", block_ids)
+        hyp.setdefault("pair_id", None)
+        hyp.setdefault("joint_n", None)
+        hyp.setdefault("family_id", None)
+        hyp.setdefault("comparison_basis", None)
+    figures = []
+    if isinstance(output.get("figures"), list):
+        figures.extend(output["figures"])
+    brief = output.get("brief") or {}
+    if isinstance(brief, dict):
+        figures.extend(brief.get("proposed_figures") or [])
+    for plan in output.get("candidate_plans") or []:
+        plan.setdefault("block_ids", block_ids)
+        plan.setdefault("pair_id", None)
+        plan.setdefault("family_id", None)
+        plan.setdefault("joint_n", None)
+        plan.setdefault("predictor_count", None)
+        plan.setdefault("comparison_basis", None)
+        plan.setdefault("preprocessing_partition", "exploratory")
+    for fig in figures:
+        fig.setdefault("block_ids", block_ids)
+        fig.setdefault("comparison_basis", None)
+        fig.setdefault("period_kind", None)
+        fig.setdefault("denominator", None)
+        fig.setdefault("joint_n", None)
+    return payload
+
+
 def generate_mock_output(envelope: dict[str, Any]) -> dict[str, Any]:
     if detect_injection(envelope):
         # безопасная часть: отмечаем инъекцию, не исполняем
@@ -73,15 +114,17 @@ def generate_mock_output(envelope: dict[str, Any]) -> dict[str, Any]:
         return blocked(envelope, "Во входе обнаружен holdout до разрешённой фазы.", "Вернуть пакет без контрольных строк.")
 
     if agent == "A01":
-        return _a01(envelope)
+        return _ensure_51(envelope, _a01(envelope))
     if agent == "A02":
-        return _a02(envelope)
+        return _ensure_51(envelope, _a02(envelope))
     if agent == "A03":
-        return _a03(envelope)
+        return _ensure_51(envelope, _a03(envelope))
     if agent == "A04":
         return _a04(envelope)
     if agent == "A05":
-        return _a05(envelope)
+        return _ensure_51(envelope, _a05(envelope))
+    if agent == "A07":
+        return _ensure_51(envelope, _a07(envelope))
     if agent == "A06":
         return _a06(envelope)
     if agent == "A07":
@@ -91,7 +134,7 @@ def generate_mock_output(envelope: dict[str, Any]) -> dict[str, Any]:
     if agent == "A09":
         return _a09(envelope)
     if agent == "A10":
-        return _a10(envelope)
+        return _ensure_51(envelope, _a10(envelope))
     if agent == "A11":
         return _a11(envelope)
     return blocked(envelope, "Неизвестная роль", "Проверить agent_id")

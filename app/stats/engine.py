@@ -23,6 +23,11 @@ METHODS = {
     "linear_regression",
     "sensitivity",
     "visualize",
+    "partial_correlation",
+    "pca",
+    "cluster",
+    "multiplicity_adjust",
+    "time_series_diagnostics",
 }
 
 SCRIPT_HASH = sha256_text("mahd.stats.engine.v1")
@@ -76,6 +81,16 @@ class StatsEngine:
                 result, n, warnings, status = self._sensitivity(data, params)
             elif method_id == "visualize":
                 result, n, warnings, status = self._visualize_spec(data, params)
+            elif method_id == "partial_correlation":
+                result, n, warnings, status, assumptions = self._partial(data, params)
+            elif method_id == "pca":
+                result, n, warnings, status, assumptions = self._pca(data, params, partition_used)
+            elif method_id == "cluster":
+                result, n, warnings, status, assumptions = self._cluster(data, params, partition_used)
+            elif method_id == "multiplicity_adjust":
+                result, n, warnings, status = self._multiplicity(params)
+            elif method_id == "time_series_diagnostics":
+                result, n, warnings, status = self._ts_diag(data, params)
         except Exception as exc:  # явный отказ, без подмены чисел
             status = "FAILED"
             warnings.append(str(exc))
@@ -253,10 +268,14 @@ class StatsEngine:
         work = data[cols].apply(pd.to_numeric, errors="coerce").dropna()
         n = int(len(work))
         assumptions = ["линейность", "пропуски исключены"]
-        if n < len(xcols) + 2:
-            return {"reason": "малый n"}, n, ["недостаточный размер выборки"], "BLOCKED", assumptions
+        p = len(xcols)
+        if n <= p + 1:
+            return {"reason": "n <= p+1", "n": n, "predictor_count": p}, n, ["обычная МНК блокируется: n ≤ p+1"], "BLOCKED", assumptions
         y = work[ycol]
         x = sm.add_constant(work[list(xcols)])
+        rank = int(np.linalg.matrix_rank(x.to_numpy(dtype=float)))
+        if rank < x.shape[1]:
+            return {"reason": "неполный ранг", "rank": rank, "predictor_count": p}, n, ["обычная МНК блокируется: неполный ранг"], "BLOCKED", assumptions
         model = sm.OLS(y, x).fit()
         result = {
             "n": n,
@@ -295,6 +314,95 @@ class StatsEngine:
             work[col] = pd.to_numeric(work[col], errors="coerce")
         rows = work.head(500).to_dict(orient="records")
         return {"rows": rows, "x": time_col, "y": col, "n": int(len(work))}, int(len(work)), [], "SUCCEEDED"
+
+    def _partial(self, data: pd.DataFrame, params: dict[str, Any]):
+        xcol = params.get("x", "value")
+        ycol = params.get("y", "value_b")
+        controls = params.get("controls") or []
+        cols = [xcol, ycol] + list(controls)
+        work = data[cols].apply(pd.to_numeric, errors="coerce").dropna()
+        n = int(len(work))
+        assumptions = ["линейный контроль", "пропуски исключены"]
+        if n < len(controls) + 3:
+            return {"reason": "малый n"}, n, ["недостаточный размер выборки"], "BLOCKED", assumptions
+        if not controls:
+            coef, pvalue = stats.pearsonr(work[xcol], work[ycol])
+            return {"coefficient": float(coef), "p_value": float(pvalue), "n": n, "controls": []}, n, [], "SUCCEEDED", assumptions
+        # residualize x and y on controls
+        c = sm.add_constant(work[controls])
+        rx = sm.OLS(work[xcol], c).fit().resid
+        ry = sm.OLS(work[ycol], c).fit().resid
+        coef, pvalue = stats.pearsonr(rx, ry)
+        return {"coefficient": float(coef), "p_value": float(pvalue), "n": n, "controls": list(controls)}, n, [], "SUCCEEDED", assumptions
+
+    def _pca(self, data: pd.DataFrame, params: dict[str, Any], partition_used: str):
+        if partition_used == "holdout":
+            return {"reason": "PCA на holdout запрещён"}, 0, ["обучение преобразования только на exploratory"], "BLOCKED", ["no_holdout_fit"]
+        cols = params.get("columns") or [c for c in data.columns if c not in {"period", "period_start", "region"}]
+        work = data[cols].apply(pd.to_numeric, errors="coerce").dropna()
+        n = int(len(work))
+        if n < 3 or work.shape[1] < 2:
+            return {"reason": "недостаточно данных"}, n, ["короткий ряд"], "BLOCKED", ["exploratory"]
+        scaled = (work - work.mean()) / work.std(ddof=0).replace(0, np.nan)
+        scaled = scaled.dropna(axis=1)
+        _, s, vt = np.linalg.svd(scaled.to_numpy(dtype=float), full_matrices=False)
+        k = int(params.get("n_components") or 1)
+        explained = (s ** 2) / max((s ** 2).sum(), 1e-12)
+        result = {"n": n, "n_components": k, "explained_variance_ratio": [float(x) for x in explained[:k]], "fit_partition": partition_used}
+        return result, n, ["exploratory", "короткий ряд: устойчивость ограничена"], "SUCCEEDED", ["стандартизация на разведочной части"]
+
+    def _cluster(self, data: pd.DataFrame, params: dict[str, Any], partition_used: str):
+        if partition_used == "holdout":
+            return {"reason": "кластеризация на holdout запрещена"}, 0, ["обучение только на exploratory"], "BLOCKED", ["no_holdout_fit"]
+        col = params.get("column", "value")
+        series = self._series(data, col).dropna()
+        n = int(len(series))
+        if n < 4:
+            return {"reason": "малый n"}, n, ["недостаточно данных"], "BLOCKED", ["exploratory"]
+        k = int(params.get("k") or 2)
+        values = series.to_numpy(dtype=float)
+        # deterministic 1D split by quantiles, no holdout fit
+        cuts = np.quantile(values, np.linspace(0, 1, k + 1)[1:-1]) if k > 1 else []
+        labels = np.digitize(values, cuts).tolist()
+        return {"n": n, "k": k, "labels": labels, "fit_partition": partition_used}, n, ["exploratory"], "SUCCEEDED", ["разведочная кластеризация"]
+
+    def _multiplicity(self, params: dict[str, Any]):
+        pvalues = [float(p) for p in params.get("p_values") or []]
+        method = params.get("method") or "holm"
+        if not pvalues:
+            return {"reason": "нет p-значений"}, 0, ["корректировка не выполнена"], "BLOCKED"
+        if method == "holm":
+            adjusted = holm_adjust(pvalues)
+        elif method == "bh":
+            adjusted = _bh_adjust(pvalues)
+        else:
+            return {"reason": "неизвестный метод", "method": method}, len(pvalues), ["допустимы holm/bh"], "BLOCKED"
+        return {"method": method, "raw": pvalues, "adjusted": adjusted, "n": len(pvalues)}, len(pvalues), [], "SUCCEEDED"
+
+    def _ts_diag(self, data: pd.DataFrame, params: dict[str, Any]):
+        col = params.get("column", "value")
+        series = self._series(data, col).dropna()
+        n = int(len(series))
+        if n < 4:
+            return {"reason": "малый n", "n": n}, n, ["недостаточно данных"], "BLOCKED"
+        values = series.to_numpy(dtype=float)
+        lag1 = float(np.corrcoef(values[1:], values[:-1])[0, 1]) if n > 2 else None
+        trend = float(np.polyfit(np.arange(n), values, 1)[0])
+        return {"n": n, "lag1_autocorr": lag1, "trend_slope": trend, "note": "диагностика без причинной интерпретации"}, n, ["exploratory"], "SUCCEEDED"
+
+
+def _bh_adjust(pvalues: list[float]) -> list[float]:
+    m = len(pvalues)
+    order = np.argsort(pvalues)
+    adjusted = [0.0] * m
+    prev = 1.0
+    for rank, idx in enumerate(order[::-1], start=1):
+        # reverse rank from largest
+        i = m - rank + 1
+        value = min(prev, pvalues[idx] * m / i)
+        adjusted[idx] = float(min(1.0, value))
+        prev = adjusted[idx]
+    return adjusted
 
 
 def holm_adjust(pvalues: list[float]) -> list[float]:

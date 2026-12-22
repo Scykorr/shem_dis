@@ -46,6 +46,18 @@ class DecisionIn(BaseModel):
     reason: str | None = None
 
 
+@router.get("/profiles/vologda")
+def vologda_profile():
+    from app.data.profile import build_manifest, load_profile, profile_coverage_report
+
+    bundle = load_profile("vologda")
+    return {
+        "coverage": profile_coverage_report(bundle),
+        "manifest": build_manifest(bundle),
+        "status": bundle["profile"]["status"],
+    }
+
+
 @router.get("/projects")
 def list_projects():
     return container()["projects"].list()

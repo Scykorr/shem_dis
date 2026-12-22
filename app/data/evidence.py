@@ -104,6 +104,28 @@ class EvidenceStore:
                     excerpt = float(raw) if raw is not None and raw.replace(".", "", 1).isdigit() else raw
                 except Exception:
                     excerpt = raw
+            value_status = "MISSING" if excerpt in (None, "") else "OBSERVED"
+            measurement = None
+            if item["kind"] in {"statistics", "sociology"}:
+                measurement = {
+                    "variable_id": item.get("variable_id") or f"{item['project_id']}:{item['evidence_id']}",
+                    "block_id": item.get("block_id") or "general",
+                    "period_kind": item.get("period_kind") or "unspecified",
+                    "reference_start": item["period"] if item["period"] and item["period"] != "не указан" else None,
+                    "reference_end": None,
+                    "field_start": None,
+                    "field_end": None,
+                    "comparison_basis": None,
+                    "scale": item["unit"] or "unspecified",
+                    "denominator": None,
+                    "source_version": "imported",
+                    "lineage_id": item["origin_group"],
+                    "n_base": None,
+                    "n_analyzed": None,
+                    "value_status": value_status,
+                }
+                if value_status == "MISSING":
+                    excerpt = None
             result.append(
                 {
                     "evidence_id": item["evidence_id"],
@@ -118,6 +140,7 @@ class EvidenceStore:
                     "origin_group": item["origin_group"],
                     "partition": item["partition"],
                     "limitations": json.loads(item["limitations_json"]),
+                    "measurement": measurement,
                 }
             )
         return result

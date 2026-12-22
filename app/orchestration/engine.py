@@ -424,7 +424,35 @@ class Orchestrator:
             self.transition(run_id, "ANALYSIS")
         results = {}
         # независимые пакеты A01–A04, без чужих ответов
+        project = self.projects.get(self.get_run(run_id)["project_id"])
+        variant = (project.get("passport") or {}).get("source_variant") or (project.get("config") or {}).get("source_variant") or "A"
+        media_n = self.db.execute(
+            "SELECT COUNT(*) AS n FROM evidence WHERE project_id=? AND kind='media'",
+            (project["project_id"],),
+        )[0]["n"]
         for agent in ("A01", "A02", "A03", "A04"):
+            if agent == "A03" and (variant == "A" or not media_n):
+                task_id = new_id("TASK")
+                now = utcnow()
+                with self.db.transaction() as conn:
+                    conn.execute(
+                        """
+                        INSERT INTO tasks(task_id, run_id, agent_id, phase, input_manifest_json, input_hash, status, output_hash, error, created_at, updated_at)
+                        VALUES (?, ?, 'A03', 'ANALYSIS', ?, ?, 'SKIPPED_NOT_APPLICABLE', NULL, ?, ?, ?)
+                        """,
+                        (
+                            task_id,
+                            run_id,
+                            json.dumps({"reason": "source_variant A or media ABSENT"}, ensure_ascii=False),
+                            "skip",
+                            "SKIPPED_NOT_APPLICABLE",
+                            now,
+                            now,
+                        ),
+                    )
+                self.audit.record(actor="orchestrator", action="task.skipped", object_id=task_id, run_id=run_id, reason="A03 SKIPPED_NOT_APPLICABLE")
+                results[agent] = {"status": "SKIPPED_NOT_APPLICABLE", "output": None}
+                continue
             try:
                 results[agent] = self.execute_agent(run_id, agent, "ANALYSIS", mock_script=mock_script)
             except ApplicationValidationError as exc:

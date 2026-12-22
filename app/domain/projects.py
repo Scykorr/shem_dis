@@ -13,7 +13,8 @@ DEFAULT_CONFIG = {
     "max_cycles": 2,
     "max_retries": 2,
     "max_parallel": 1,
-    "schema_version": "5.0-reg.1",
+    "schema_version": "5.1-reg.1",
+    "source_variant": "A",
 }
 
 
@@ -90,4 +91,4 @@ class ProjectService:
     def export_project(self, project_id: str) -> dict[str, Any]:
         project = self.get(project_id)
         sources = [dict(r) for r in self.db.execute("SELECT source_id, kind, title, source_hash, classification FROM sources WHERE project_id = ?", (project_id,))]
-        return {"project": project, "sources": sources, "schema_version": "5.0-reg.1"}
+        return {"project": project, "sources": sources, "schema_version": "5.1-reg.1"}
