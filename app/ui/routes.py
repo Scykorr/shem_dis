@@ -148,7 +148,9 @@ def ui_create_run(
             "model_id": model_id or "unset",
             "timeout_s": timeout_s,
             "prompt_profile": "full",
-            "supports_json_schema": False,
+            "supports_json_schema": True,
+            "max_output_tokens": 8192,
+            "context_limit": 24576,
         }
     run = container()["orch"].create_run(project_id, mode=mode, provider_mode=provider_mode, profile=profile)
     return RedirectResponse(f"/ui/runs/{run['run_id']}", status_code=303)

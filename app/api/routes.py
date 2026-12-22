@@ -199,7 +199,9 @@ def create_run(body: RunIn):
             "model_id": body.model_id or "unset",
             "timeout_s": body.timeout_s or 180,
             "prompt_profile": "full",
-            "supports_json_schema": False,
+            "supports_json_schema": True,
+            "max_output_tokens": 8192,
+            "context_limit": 24576,
         }
     return container()["orch"].create_run(
         body.project_id, mode=body.mode, provider_mode=body.provider_mode, profile=profile

@@ -10,6 +10,7 @@ from app.providers.http_client import (
     assert_local_url,
     extract_json_object,
     parse_chat_completion,
+    strip_think_blocks,
 )
 from app.providers.redact import redact_text
 
@@ -36,6 +37,19 @@ def extract_server_error_detail(response) -> str:
     if len(detail) > ERROR_DETAIL_LIMIT:
         detail = detail[:ERROR_DETAIL_LIMIT].rstrip() + "…"
     return detail
+
+
+def is_context_overflow(detail: str) -> bool:
+    text = (detail or "").lower()
+    return "exceed_context_size" in text or ("exceed" in text and "context" in text)
+
+
+def is_json_schema_rejection(detail: str) -> bool:
+    text = (detail or "").lower()
+    if is_context_overflow(text):
+        return False
+    markers = ("json_schema", "response_format", "structured", "schema")
+    return any(marker in text for marker in markers)
 
 
 def with_server_detail(prefix: str, response) -> str:
@@ -134,6 +148,16 @@ class LocalAdapter:
             return [n for n in names if n]
         raise last_error or ProviderError("Не удалось получить список локальных моделей", "UNAVAILABLE")
 
+    def _post_chat(self, body: dict[str, Any]):
+        return self.client.request(
+            "POST",
+            self._url("chat/completions"),
+            headers={"Content-Type": "application/json"},
+            json_body=body,
+            local_mode=True,
+            allowlisted=self.profile.allowlisted_host,
+        )
+
     def generate(self, request: GenerationRequest) -> GenerationResponse:
         body: dict[str, Any] = {
             "model": request.model_id,
@@ -151,7 +175,8 @@ class LocalAdapter:
             body["seed"] = request.seed
         elif request.seed is not None:
             omitted.append("seed")
-        if request.json_schema and self.profile.supports_json_schema:
+        used_json_schema = bool(request.json_schema and self.profile.supports_json_schema)
+        if used_json_schema:
             body["response_format"] = {
                 "type": "json_schema",
                 "json_schema": {"name": "mahd_output", "schema": request.json_schema, "strict": True},
@@ -162,14 +187,16 @@ class LocalAdapter:
         started = time.perf_counter()
         timeout = float(request.timeout_s or self.profile.timeout_s or 180.0)
         self.client.timeout_s = timeout
-        response = self.client.request(
-            "POST",
-            self._url("chat/completions"),
-            headers={"Content-Type": "application/json"},
-            json_body=body,
-            local_mode=True,
-            allowlisted=self.profile.allowlisted_host,
-        )
+        response = self._post_chat(body)
+        detail = extract_server_error_detail(response) if response.status_code >= 400 else ""
+        if (
+            used_json_schema
+            and response.status_code in {400, 422}
+            and is_json_schema_rejection(detail)
+        ):
+            body["response_format"] = {"type": "json_object"}
+            omitted.append("json_schema_fallback")
+            response = self._post_chat(body)
         latency = int((time.perf_counter() - started) * 1000)
         if response.status_code == 429:
             raise ProviderError(
@@ -192,13 +219,16 @@ class LocalAdapter:
                 http_status=response.status_code,
             )
         if response.status_code >= 400:
+            detail = extract_server_error_detail(response)
+            status = "CONTEXT" if is_context_overflow(detail) else "HTTP"
             raise ProviderError(
                 with_server_detail(f"Локальный запрос отклонён: HTTP {response.status_code}", response),
-                "HTTP",
+                status,
                 http_status=response.status_code,
             )
         payload = response.json()
         text, finish, usage, request_id = parse_chat_completion(payload)
+        text = strip_think_blocks(text)
         parsed = extract_json_object(text)
         usage_norm = None
         if isinstance(usage, dict):

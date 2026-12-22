@@ -113,8 +113,8 @@ class PacketBuilder:
                 project["project_id"],
                 kinds=["media"],
                 include_holdout=include_holdout,
-                limit=packet_limit,
-                stratified=True,
+                limit=1_000_000,
+                stratified=False,
             )
         envelope = {
             "schema_version": "5.1-reg.1",

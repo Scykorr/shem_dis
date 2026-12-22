@@ -14,6 +14,9 @@ class StubState:
         self.last_body: dict[str, Any] | None = None
         self.models = ["llama-local"]
         self.response_payload: dict[str, Any] | None = None
+        self.response_content: str | None = None
+        self.reject_json_schema = False
+        self.bodies: list[dict[str, Any]] = []
 
 
 def start_stub(state: StubState) -> tuple[HTTPServer, str]:
@@ -48,6 +51,11 @@ def start_stub(state: StubState) -> tuple[HTTPServer, str]:
                 state.last_body = json.loads(raw.decode("utf-8"))
             except json.JSONDecodeError:
                 state.last_body = None
+            if state.last_body is not None:
+                state.bodies.append(state.last_body)
+            if state.reject_json_schema and (state.last_body or {}).get("response_format", {}).get("type") == "json_schema":
+                self._send(400, {"error": {"message": "json_schema response_format is not supported", "type": "invalid_request_error"}})
+                return
             if state.mode == "429":
                 self._send(429, {"error": "rate"})
                 return
@@ -75,6 +83,17 @@ def start_stub(state: StubState) -> tuple[HTTPServer, str]:
                 self.send_response(302)
                 self.send_header("Location", "https://example.com/v1/chat/completions")
                 self.end_headers()
+                return
+            if state.response_content is not None:
+                self._send(
+                    200,
+                    {
+                        "id": "stub-1",
+                        "model": state.models[0],
+                        "choices": [{"message": {"content": state.response_content}, "finish_reason": "stop"}],
+                        "usage": {"prompt_tokens": 11, "completion_tokens": 7, "total_tokens": 18},
+                    },
+                )
                 return
             content = state.response_payload or {
                 "schema_version": "5.1-reg.1",

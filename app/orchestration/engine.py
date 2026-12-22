@@ -15,6 +15,7 @@ from app.domain.fsm import TransitionError, assert_transition
 from app.domain.projects import ProjectService
 from app.hashing import sha256_json
 from app.ids import new_id, utcnow
+from app.orchestration.a03_batch import merge_a03_outputs, plan_a03_batches, split_batch
 from app.orchestration.packets import PacketBuilder
 from app.providers.base import ModelProfile, ProviderError
 from app.providers.gateway import ModelGateway
@@ -67,7 +68,9 @@ class Orchestrator:
             ),
             "timeout_s": float(os.environ.get("MAHD_LOCAL_TIMEOUT_S", "180" if provider_mode == "LOCAL" else "60")),
             "prompt_profile": "full",
-            "supports_json_schema": provider_mode == "MOCK",
+            "supports_json_schema": provider_mode in {"MOCK", "LOCAL"},
+            "max_output_tokens": 8192 if provider_mode == "LOCAL" else 2000,
+            "context_limit": 24576 if provider_mode == "LOCAL" else 8192,
         }
         budget = budget or {
             "output_tokens_limit": 200000,
@@ -206,10 +209,20 @@ class Orchestrator:
             model_id=raw.get("model_id", "mock-mahd-5.0"),
             secret_ref=raw.get("secret_ref"),
             temperature=raw.get("temperature", 0.0),
-            max_output_tokens=raw.get("max_output_tokens", 2000),
+            max_output_tokens=int(
+                raw.get("max_output_tokens")
+                or (8192 if raw.get("mode", run["provider_mode"]) == "LOCAL" else 2000)
+            ),
+            context_limit=int(
+                raw.get("context_limit")
+                or (24576 if raw.get("mode", run["provider_mode"]) == "LOCAL" else 8192)
+            ),
             timeout_s=float(raw.get("timeout_s") or (180 if raw.get("mode", run["provider_mode"]) == "LOCAL" else 60)),
             max_retries=raw.get("max_retries", 2),
-            supports_json_schema=raw.get("supports_json_schema", raw.get("mode") == "MOCK"),
+            supports_json_schema=raw.get(
+                "supports_json_schema",
+                raw.get("mode", run["provider_mode"]) in {"MOCK", "LOCAL"},
+            ),
             supports_seed=raw.get("supports_seed", False),
             allowlisted_host=raw.get("allowlisted_host") or ["127.0.0.1", "localhost", "::1"],
             prompt_profile=raw.get("prompt_profile", "full"),
@@ -280,6 +293,79 @@ class Orchestrator:
             )
         budget = run["budget"]
         profile = self._profile(run)
+        if agent_id == "A03" and (envelope.get("evidence") or []):
+            parsed, response = self._execute_a03_batches(
+                run=run,
+                project=project,
+                envelope=envelope,
+                profile=profile,
+                budget=budget,
+                task_id=task_id,
+                input_hash=input_hash,
+                mock_script=mock_script,
+                allow_external=allow_external,
+                classification=classification,
+                transfer_confirmed=transfer_confirmed,
+            )
+            last_error = None
+        else:
+            parsed, response, last_error = self._generate_with_retries(
+                run=run,
+                project=project,
+                envelope=envelope,
+                profile=profile,
+                budget=budget,
+                task_id=task_id,
+                input_hash=input_hash,
+                mock_script=mock_script,
+                allow_external=allow_external,
+                classification=classification,
+                transfer_confirmed=transfer_confirmed,
+            )
+        run["budget"] = budget
+        if budget.get("output_tokens_limit") is not None:
+            budget["remaining_tokens"] = max(0, budget["output_tokens_limit"] - (budget.get("output_tokens_used") or 0))
+        self._save_run(run)
+        if last_error or parsed is None:
+            with self.db.transaction() as conn:
+                conn.execute(
+                    "UPDATE tasks SET status='FAILED', error=?, updated_at=? WHERE task_id=?",
+                    (last_error, utcnow(), task_id),
+                )
+            self.audit.record(actor=agent_id, action="task.failed", object_id=task_id, run_id=run_id, details={"agent_id": agent_id, "error": last_error})
+            raise ApplicationValidationError(last_error or "пустой ответ", "TASK_FAILED")
+        output_hash = sha256_json(parsed)
+        with self.db.transaction() as conn:
+            conn.execute(
+                "UPDATE tasks SET status=?, output_hash=?, updated_at=? WHERE task_id=?",
+                ("BLOCKED" if parsed.get("status") == "BLOCKED" else "SUCCEEDED", output_hash, utcnow(), task_id),
+            )
+            conn.execute(
+                """
+                INSERT INTO artifacts(artifact_id, run_id, project_id, kind, version, payload_json, content_hash, created_at)
+                VALUES (?, ?, ?, ?, 1, ?, ?, ?)
+                """,
+                (new_id("ART"), run_id, run["project_id"], f"agent:{agent_id}:{phase}", json.dumps(parsed, ensure_ascii=False), output_hash, utcnow()),
+            )
+        self._ingest_output(run, agent_id, parsed)
+        self.audit.record(actor=agent_id, action="task.succeeded", object_id=task_id, run_id=run_id, new_hash=output_hash, details={"agent_id": agent_id, "test_marker": bool(response and response.test_marker)})
+        return {"task_id": task_id, "output": parsed, "reused": False, "input": envelope}
+
+    def _generate_with_retries(
+        self,
+        *,
+        run,
+        project,
+        envelope,
+        profile,
+        budget,
+        task_id,
+        input_hash,
+        mock_script,
+        allow_external,
+        classification,
+        transfer_confirmed,
+    ):
         max_struct = int(project["config"].get("max_retries") or 2)
         last_error = None
         parsed = None
@@ -293,7 +379,7 @@ class Orchestrator:
                     INSERT INTO attempts(attempt_id, task_id, run_id, attempt_no, status, request_json, response_json, usage_json, error, started_at, finished_at)
                     VALUES (?, ?, ?, ?, 'RUNNING', ?, NULL, NULL, NULL, ?, NULL)
                     """,
-                    (attempt_id, task_id, run_id, attempt_no, json.dumps({"input_hash": input_hash, "agent_id": agent_id}, ensure_ascii=False), utcnow()),
+                    (attempt_id, task_id, run["run_id"], attempt_no, json.dumps({"input_hash": input_hash, "agent_id": envelope["agent_id"]}, ensure_ascii=False), utcnow()),
                 )
             try:
                 response, parsed = self.gateway.generate_structured(
@@ -330,34 +416,62 @@ class Orchestrator:
                     )
                 if not retryable or attempt_no > max_struct:
                     break
-        run["budget"] = budget
-        if budget.get("output_tokens_limit") is not None:
-            budget["remaining_tokens"] = max(0, budget["output_tokens_limit"] - (budget.get("output_tokens_used") or 0))
-        self._save_run(run)
-        if last_error or parsed is None:
-            with self.db.transaction() as conn:
-                conn.execute(
-                    "UPDATE tasks SET status='FAILED', error=?, updated_at=? WHERE task_id=?",
-                    (last_error, utcnow(), task_id),
+        return parsed, response, last_error
+
+    def _execute_a03_batches(
+        self,
+        *,
+        run,
+        project,
+        envelope,
+        profile,
+        budget,
+        task_id,
+        input_hash,
+        mock_script,
+        allow_external,
+        classification,
+        transfer_confirmed,
+    ):
+        pending = plan_a03_batches(envelope, profile, self.library)
+        parts: list[dict[str, Any]] = []
+        last_response = None
+        index = 0
+        while pending:
+            batch = pending.pop(0)
+            index += 1
+            batch_envelope = dict(envelope)
+            batch_envelope["evidence"] = batch
+            batch_envelope["reserved_ids"] = [f"{rid}-b{index}" for rid in (envelope.get("reserved_ids") or ["OBS"])]
+            try:
+                parsed, response, last_error = self._generate_with_retries(
+                    run=run,
+                    project=project,
+                    envelope=batch_envelope,
+                    profile=profile,
+                    budget=budget,
+                    task_id=task_id,
+                    input_hash=input_hash,
+                    mock_script=mock_script,
+                    allow_external=allow_external,
+                    classification=classification,
+                    transfer_confirmed=transfer_confirmed,
                 )
-            self.audit.record(actor=agent_id, action="task.failed", object_id=task_id, run_id=run_id, details={"agent_id": agent_id, "error": last_error})
-            raise ApplicationValidationError(last_error or "пустой ответ", "TASK_FAILED")
-        output_hash = sha256_json(parsed)
-        with self.db.transaction() as conn:
-            conn.execute(
-                "UPDATE tasks SET status=?, output_hash=?, updated_at=? WHERE task_id=?",
-                ("BLOCKED" if parsed.get("status") == "BLOCKED" else "SUCCEEDED", output_hash, utcnow(), task_id),
-            )
-            conn.execute(
-                """
-                INSERT INTO artifacts(artifact_id, run_id, project_id, kind, version, payload_json, content_hash, created_at)
-                VALUES (?, ?, ?, ?, 1, ?, ?, ?)
-                """,
-                (new_id("ART"), run_id, run["project_id"], f"agent:{agent_id}:{phase}", json.dumps(parsed, ensure_ascii=False), output_hash, utcnow()),
-            )
-        self._ingest_output(run, agent_id, parsed)
-        self.audit.record(actor=agent_id, action="task.succeeded", object_id=task_id, run_id=run_id, new_hash=output_hash, details={"agent_id": agent_id, "test_marker": bool(response and response.test_marker)})
-        return {"task_id": task_id, "output": parsed, "reused": False, "input": envelope}
+                if last_error or parsed is None:
+                    raise ApplicationValidationError(last_error or "пустой ответ A03", "TASK_FAILED")
+                parts.append(parsed)
+                last_response = response
+            except ApplicationValidationError as exc:
+                message = str(exc)
+                overflow = "CONTEXT" in message or ("exceed" in message.lower() and "context" in message.lower())
+                if overflow and len(batch) > 1:
+                    pending = split_batch(batch) + pending
+                    continue
+                raise
+        merged = merge_a03_outputs(parts, envelope)
+        self.library.validate("A03", "output", merged)
+        validate_output_application(self.library, envelope, merged)
+        return merged, last_response
 
     def _ingest_output(self, run: dict[str, Any], agent_id: str, parsed: dict[str, Any]) -> None:
         output = parsed.get("output") or {}

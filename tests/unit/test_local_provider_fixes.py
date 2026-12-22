@@ -28,7 +28,7 @@ def test_local_http_400_includes_redacted_server_error():
         with pytest.raises(ProviderError) as exc:
             adapter.generate(req)
         message = str(exc.value)
-        assert exc.value.status == "HTTP"
+        assert exc.value.status == "CONTEXT"
         assert "HTTP 400" in message
         assert "request (16460 tokens) exceeds the available context size (16384 tokens)" in message
         assert "sk-" not in message

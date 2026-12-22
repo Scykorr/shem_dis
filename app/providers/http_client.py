@@ -106,6 +106,8 @@ def parse_chat_completion(payload: dict[str, Any]) -> tuple[str, str | None, dic
     if choices:
         message = choices[0].get("message") or {}
         content = message.get("content") or ""
+        if isinstance(content, str):
+            content = strip_think_blocks(content)
         if isinstance(content, list):
             parts = []
             for item in content:
@@ -113,7 +115,7 @@ def parse_chat_completion(payload: dict[str, Any]) -> tuple[str, str | None, dic
                     parts.append(str(item.get("text") or item.get("content") or ""))
                 else:
                     parts.append(str(item))
-            text = "".join(parts)
+            text = strip_think_blocks("".join(parts))
         else:
             text = str(content)
         finish = choices[0].get("finish_reason")
@@ -122,14 +124,21 @@ def parse_chat_completion(payload: dict[str, Any]) -> tuple[str, str | None, dic
     return text, finish, usage, request_id
 
 
+def strip_think_blocks(text: str) -> str:
+    import re
+
+    cleaned = str(text or "")
+    cleaned = re.sub(r"<think>.*?</think>", "", cleaned, flags=re.DOTALL | re.IGNORECASE)
+    cleaned = re.sub(r"<thinking>.*?</thinking>", "", cleaned, flags=re.DOTALL | re.IGNORECASE)
+    return cleaned.strip()
+
+
 def extract_json_object(text: str) -> dict[str, Any] | None:
     import re
 
     if not text:
         return None
-    cleaned = str(text).strip()
-    cleaned = re.sub(r"<think>.*?</think>", "", cleaned, flags=re.DOTALL | re.IGNORECASE)
-    cleaned = re.sub(r"<thinking>.*?</thinking>", "", cleaned, flags=re.DOTALL | re.IGNORECASE)
+    cleaned = strip_think_blocks(text)
     fence = re.search(r"```(?:json)?\s*(\{.*?\})\s*```", cleaned, flags=re.DOTALL | re.IGNORECASE)
     if fence:
         cleaned = fence.group(1)

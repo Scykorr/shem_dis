@@ -64,7 +64,9 @@ def cmd_run(args: argparse.Namespace) -> None:
             "model_id": args.model,
             "timeout_s": args.timeout,
             "prompt_profile": args.prompt_profile,
-            "supports_json_schema": False,
+            "supports_json_schema": True,
+            "max_output_tokens": 8192,
+            "context_limit": 24576,
             "max_retries": 2,
         }
     run = orch.create_run(args.project_id, mode=args.mode, provider_mode=args.provider, profile=profile)
