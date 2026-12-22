@@ -6,6 +6,41 @@ from typing import Any
 from app.db import Database
 from app.ids import new_id
 
+TEXT_KEYS = ("text", "title", "headline", "summary", "excerpt", "indicator_name", "name")
+
+
+def normalize_excerpt(value: Any) -> str | int | float | None:
+    """Keep packet excerpt_or_value within string | number | null without dropping the record."""
+    if value is None or value == "":
+        return None
+    if isinstance(value, bool):
+        return str(value)
+    if isinstance(value, (int, float)):
+        return value
+    if isinstance(value, str):
+        stripped = value.strip()
+        if stripped[:1] in {"{", "["}:
+            try:
+                return normalize_excerpt(json.loads(stripped))
+            except json.JSONDecodeError:
+                return value
+        return value
+    if isinstance(value, dict):
+        if not value:
+            return None
+        for key in TEXT_KEYS:
+            item = value.get(key)
+            if isinstance(item, str) and item.strip():
+                return item
+            if isinstance(item, (int, float)) and not isinstance(item, bool):
+                return item
+        return json.dumps(value, ensure_ascii=False, separators=(",", ":"))
+    if isinstance(value, list):
+        if not value:
+            return None
+        return json.dumps(value, ensure_ascii=False, separators=(",", ":"))
+    return str(value)
+
 
 class EvidenceStore:
     def __init__(self, db: Database):
@@ -51,7 +86,7 @@ class EvidenceStore:
                             ds["source_id"],
                             ds["dataset_id"],
                             str(payload.get("_locator") or payload.get("locator") or row["row_id"]),
-                            json.dumps(excerpt, ensure_ascii=False) if not isinstance(excerpt, (str, int, float)) else str(excerpt),
+                            str(normalize_excerpt(excerpt)) if normalize_excerpt(excerpt) is not None else None,
                             payload.get("unit"),
                             str(payload.get("region") or region_fallback),
                             period,
@@ -104,6 +139,7 @@ class EvidenceStore:
                     excerpt = float(raw) if raw is not None and raw.replace(".", "", 1).isdigit() else raw
                 except Exception:
                     excerpt = raw
+            excerpt = normalize_excerpt(excerpt)
             value_status = "MISSING" if excerpt in (None, "") else "OBSERVED"
             measurement = None
             if item["kind"] in {"statistics", "sociology"}:
@@ -131,7 +167,7 @@ class EvidenceStore:
                     "evidence_id": item["evidence_id"],
                     "source_id": item["source_id"],
                     "locator": item["locator"],
-                    "excerpt_or_value": excerpt if not isinstance(excerpt, bool) else str(excerpt),
+                    "excerpt_or_value": excerpt,
                     "unit": item["unit"],
                     "region": item["region"],
                     "period": item["period"],

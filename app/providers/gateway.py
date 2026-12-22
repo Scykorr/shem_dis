@@ -44,12 +44,23 @@ class ModelGateway:
         classification: str | None = None,
         transfer_confirmed: bool = False,
         mock_script: dict | None = None,
+        retry_feedback: str | None = None,
     ) -> tuple[GenerationResponse, dict[str, Any]]:
         self._assert_budget(budget)
         compiled = self.library.compile_prompt(envelope["agent_id"], profile.prompt_profile)
         schema = compiled["response_schema"] if profile.prompt_profile in {"full", "compact"} else None
+        calc_ids = [item["calc_id"] for item in envelope.get("calculations") or [] if item.get("calc_id")]
+        calc_note = (
+            "Доступные calc_id: [] (расчётов пока нет). В calc_ids указывай только []. "
+            "Идентификаторы calculation_requests вида CALC-req-*, гипотез H-* и отчётов REP-* в calc_ids запрещены."
+            if not calc_ids
+            else "Доступные calc_id: " + dumps_prompt_json(calc_ids) + ". В calc_ids указывай только эти ID."
+        )
+        system = compiled["system_instruction"] + "\n" + calc_note
+        if retry_feedback:
+            system += "\nИсправление предыдущего ответа: " + retry_feedback
         messages = [
-            {"role": "system", "content": compiled["system_instruction"]},
+            {"role": "system", "content": system},
             {"role": "user", "content": dumps_prompt_json(envelope)},
         ]
         request = GenerationRequest(

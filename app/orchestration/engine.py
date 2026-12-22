@@ -348,6 +348,7 @@ class Orchestrator:
                 (new_id("ART"), run_id, run["project_id"], f"agent:{agent_id}:{phase}", json.dumps(parsed, ensure_ascii=False), output_hash, utcnow()),
             )
         self._ingest_output(run, agent_id, parsed)
+        self._fulfill_calculation_requests(run, parsed)
         self.audit.record(actor=agent_id, action="task.succeeded", object_id=task_id, run_id=run_id, new_hash=output_hash, details={"agent_id": agent_id, "test_marker": bool(response and response.test_marker)})
         return {"task_id": task_id, "output": parsed, "reused": False, "input": envelope}
 
@@ -370,6 +371,7 @@ class Orchestrator:
         last_error = None
         parsed = None
         response = None
+        retry_feedback = None
         for attempt_no in range(1, max_struct + 2):
             attempt_id = new_id("ATT")
             with self.db.transaction() as conn:
@@ -390,6 +392,7 @@ class Orchestrator:
                     classification=classification,
                     transfer_confirmed=transfer_confirmed if profile.mode == "EXTERNAL_API" else True,
                     mock_script=mock_script,
+                    retry_feedback=retry_feedback,
                 )
                 validate_output_application(self.library, envelope, parsed)
                 last_error = None
@@ -406,6 +409,12 @@ class Orchestrator:
                 break
             except (ProviderError, ApplicationValidationError, Exception) as exc:
                 last_error = str(exc)
+                calc_ids = [item.get("calc_id") for item in envelope.get("calculations") or [] if item.get("calc_id")]
+                retry_feedback = (
+                    f"{last_error}. Доступные calc_id: {calc_ids if calc_ids else '[] (расчётов пока нет)'}. "
+                    "В calc_ids можно указывать только эти ID. Если список пуст, обязательно calc_ids: []. "
+                    "Не подставляй CALC-req-*, H-* и REP-*."
+                )
                 retryable = isinstance(exc, ApplicationValidationError) or (
                     isinstance(exc, ProviderError) and exc.retryable
                 )
@@ -472,6 +481,52 @@ class Orchestrator:
         self.library.validate("A03", "output", merged)
         validate_output_application(self.library, envelope, merged)
         return merged, last_response
+
+    def _fulfill_calculation_requests(self, run: dict[str, Any], parsed: dict[str, Any]) -> None:
+        requests = ((parsed.get("output") or {}).get("calculation_requests") or [])
+        if not requests:
+            return
+        records = []
+        datasets = self.db.execute(
+            "SELECT dataset_id FROM datasets WHERE project_id=? AND status='approved'",
+            (run["project_id"],),
+        )
+        from app.data.importer import DataManager
+
+        manager = DataManager(self.db, self.data_dir / "projects")
+        for ds in datasets:
+            for row in manager.load_rows(ds["dataset_id"]):
+                payload = row.get("payload") or {}
+                if payload.get("value") is None:
+                    continue
+                records.append(
+                    {
+                        "value": payload.get("value"),
+                        "period_start": payload.get("period_start") or payload.get("period"),
+                        "indicator_code": payload.get("indicator_code"),
+                        "region": payload.get("region"),
+                    }
+                )
+        if not records:
+            return
+        frame = pd.DataFrame(records)
+        for req in requests:
+            method = req.get("method_id")
+            if method not in {"descriptive", "dynamics", "align_series", "pearson", "spearman", "lag_align", "sensitivity", "time_series_diagnostics"}:
+                continue
+            try:
+                self.stats.run(
+                    project_id=run["project_id"],
+                    run_id=run["run_id"],
+                    method_id=method,
+                    frame=frame,
+                    params=req.get("params") or {"column": "value", "time": "period_start"},
+                    filters=req.get("filters") or {},
+                    dataset_hash=run.get("data_hash") or "pending",
+                    partition_used=req.get("partition") or "exploratory",
+                )
+            except Exception:
+                continue
 
     def _ingest_output(self, run: dict[str, Any], agent_id: str, parsed: dict[str, Any]) -> None:
         output = parsed.get("output") or {}
