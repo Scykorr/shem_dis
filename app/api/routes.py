@@ -4,8 +4,10 @@ import json
 from pathlib import Path
 from typing import Any
 
+import asyncio
+
 from fastapi import APIRouter, File, Form, HTTPException, UploadFile
-from fastapi.responses import FileResponse
+from fastapi.responses import FileResponse, StreamingResponse
 from pydantic import BaseModel, Field
 
 from app.api.deps import container
@@ -206,6 +208,131 @@ def create_run(body: RunIn):
     return container()["orch"].create_run(
         body.project_id, mode=body.mode, provider_mode=body.provider_mode, profile=profile
     )
+
+
+class BackgroundIn(BaseModel):
+    scope: str = "full"
+
+
+def _run_scope(run_id: str, scope: str) -> None:
+    c = container()
+    orch = c["orch"]
+    run = orch.get_run(run_id)
+    if scope in {"full", "analysis", "demo"} and run["status"] == "DRAFT":
+        orch.approve_data(run_id)
+    if scope in {"full", "analysis", "demo"}:
+        orch.run_analysis(run_id)
+    if scope in {"full", "generation", "demo"}:
+        if orch.get_run(run_id)["status"] == "ANALYSIS":
+            orch.run_generation(run_id)
+    if scope in {"full", "critique", "demo"}:
+        if orch.get_run(run_id)["status"] == "GENERATION":
+            orch.run_critique_round(run_id)
+    if scope == "demo" and run["provider_mode"] == "MOCK":
+        from app.pipeline import run_demo_cycle
+
+        # demo cycle creates its own run; for an existing run finish remaining export steps when possible
+        status = orch.get_run(run_id)["status"]
+        if status == "CRITIQUE":
+            hyps = orch.registry.list_latest(run_id)
+            for hyp in hyps:
+                if orch.registry.active_blocks(run_id, hyp["hypothesis_id"]):
+                    continue
+                try:
+                    orch.admit_hypothesis(run_id, hyp["hypothesis_id"], hyp["version"])
+                except PermissionError:
+                    continue
+            orch.transition(run_id, "SELECTION", actor="researcher")
+        plans = orch.db.execute("SELECT plan_id FROM test_plans WHERE run_id=?", (run_id,))
+        if plans and orch.get_run(run_id)["status"] == "SELECTION":
+            locked = orch.lock_plan(run_id, plans[0]["plan_id"])
+            orch.run_holdout_test(run_id, locked["plan_id"], locked["plan_hash"])
+        if orch.get_run(run_id)["status"] in {"TESTING", "NO_TEST_DATA"}:
+            orch.transition(run_id, "SYNTHESIS", actor="researcher")
+        if orch.get_run(run_id)["status"] == "SYNTHESIS":
+            extra = orch._analysis_artifacts(run_id)
+            orch.execute_agent(run_id, "A09", "SYNTHESIS", extra_artifacts=extra)
+            orch.transition(run_id, "HUMAN_REVIEW", actor="researcher")
+            c["reports"].approve_claims(run_id, "researcher")
+            orch.transition(run_id, "EDITING", actor="researcher")
+            claims = c["reports"].load_claims(run_id)
+            brief_row = orch.db.execute_one(
+                "SELECT * FROM artifacts WHERE run_id=? AND kind='brief' ORDER BY created_at DESC",
+                (run_id,),
+            )
+            brief_payload = json.loads(brief_row["payload_json"]) if brief_row else {}
+            edit = orch.execute_agent(
+                run_id,
+                "A10",
+                "EDITING",
+                extra_artifacts=[
+                    {"kind": "approved_claims", "artifact_id": "ART-claims", "version": 1, "payload": {"claims": claims}},
+                    {"kind": "approved_brief", "artifact_id": "ART-brief", "version": 1, "payload": brief_payload},
+                    {"kind": "visualization_data", "artifact_id": "ART-viz", "version": 1, "payload": {"calc_ids": []}},
+                ],
+            )
+            orch.transition(run_id, "FINAL_VERIFY", actor="researcher")
+            orch.execute_agent(
+                run_id,
+                "A08",
+                "FINAL_VERIFY",
+                extra_artifacts=[
+                    {"kind": "claims", "artifact_id": "ART-claims2", "version": 1, "payload": {"claims": claims}},
+                    {"kind": "report_draft", "artifact_id": "ART-rep", "version": 1, "payload": (edit.get("output") or {}).get("output") or {}},
+                ],
+            )
+            c["reports"].final_verify(run_id, run["project_id"])
+            c["reports"].render_and_export(run_id, run["project_id"])
+
+
+@router.get("/runs/{run_id}/progress")
+def run_progress(run_id: str):
+    from app.orchestration.background import job_status
+    from app.ui.progress import build_progress
+
+    try:
+        return build_progress(container()["db"], run_id, job_status(run_id))
+    except KeyError:
+        raise HTTPException(404, "Прогон не найден")
+
+
+@router.get("/runs/{run_id}/events")
+async def run_events(run_id: str):
+    from app.orchestration.background import job_status
+    from app.ui.progress import build_progress
+
+    async def stream():
+        last = None
+        for _ in range(240):
+            try:
+                payload = build_progress(container()["db"], run_id, job_status(run_id))
+            except KeyError:
+                yield "event: error\ndata: {\"error\":\"Прогон не найден\"}\n\n"
+                return
+            blob = json.dumps(payload, ensure_ascii=False)
+            if blob != last:
+                yield f"data: {blob}\n\n"
+                last = blob
+            job = payload.get("job") or {}
+            if job.get("state") in {"done", "error"}:
+                yield "event: end\ndata: {}\n\n"
+                return
+            await asyncio.sleep(1.5)
+
+    return StreamingResponse(stream(), media_type="text/event-stream")
+
+
+@router.post("/runs/{run_id}/background")
+def start_background(run_id: str, body: BackgroundIn):
+    from app.orchestration.background import start_job
+
+    try:
+        container()["orch"].get_run(run_id)
+    except KeyError:
+        raise HTTPException(404, "Прогон не найден")
+    scope = body.scope if body.scope in {"full", "analysis", "generation", "critique", "demo"} else "full"
+    job = start_job(run_id, lambda: _run_scope(run_id, scope), label=scope)
+    return {"accepted": True, "job": job}
 
 
 @router.get("/runs/{run_id}")

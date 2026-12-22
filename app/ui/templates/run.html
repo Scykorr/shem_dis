@@ -1,61 +1,88 @@
 {% extends "base.html" %}
 {% block content %}
-<h1>Запуск {{ run.run_id }}</h1>
-<p>Режим {{ run.mode }} · провайдер {{ run.provider_mode }} · статус <strong>{{ run.status }}</strong></p>
-<p class="muted">Модель видна пользователю. Неутверждённые материалы маркируются как «Проект».</p>
-<form method="post" action="/ui/runs/{{ run.run_id }}/action" class="card">
-  <button name="action" value="approve_data">Утвердить данные</button>
-  <button name="action" value="analysis">Независимый анализ A01–A04</button>
-  <button name="action" value="generation">Генерация A05</button>
-  <button name="action" value="critique">Критика A06–A08</button>
-  <button name="action" value="pause">Пауза</button>
-  <button name="action" value="resume">Продолжить</button>
-  <button name="action" value="cancel">Отмена</button>
-</form>
-<section class="card">
-  <h2>Банк гипотез</h2>
-  <table>
-    <thead><tr><th>ID</th><th>Версия</th><th>Статус</th><th>Балл S</th><th>Формулировка</th></tr></thead>
-    <tbody>
-    {% for h in hyps %}
-      <tr>
-        <td>{{ h.hypothesis_id }}</td>
-        <td>{{ h.version }}</td>
-        <td>{{ h.state }}</td>
-        <td>{{ h.score if h.score is not none else "не вычислен" }}</td>
-        <td>{{ h.payload.statement }}</td>
-      </tr>
-    {% else %}
-      <tr><td colspan="5">Карточек нет.</td></tr>
-    {% endfor %}
-    </tbody>
-  </table>
-  {% if blocks %}
-    <p class="banner">Активные BLOCK: {{ blocks|length }}. Балл и координатор не снимают блокировку.</p>
-  {% endif %}
-</section>
-<section class="card">
-  <h2>Материалы</h2>
-  {% if report %}
-    <p class="banner">{{ "Проект" if report.state != "APPROVED" else "Утверждено" }}</p>
-  {% else %}
-    <p>Проект справки ещё не сформирован.</p>
-  {% endif %}
-  <ul>
-    {% for c in claims %}
-      <li>{{ c.claim_id }} [{{ c.status }}]: {{ c.text }}</li>
-    {% endfor %}
-  </ul>
-</section>
-<section class="card">
-  <h2>Журнал</h2>
-  <table>
-    <thead><tr><th>Время</th><th>Актор</th><th>Событие</th><th>Основание</th></tr></thead>
-    <tbody>
-    {% for e in events %}
-      <tr><td>{{ e.timestamp }}</td><td>{{ e.actor }}</td><td>{{ e.action }}</td><td>{{ e.reason or "—" }}</td></tr>
-    {% endfor %}
-    </tbody>
-  </table>
-</section>
+<div data-run-id="{{ run.run_id }}">
+  <h1>Ход анализа</h1>
+  <p class="lead">Прогон {{ run.run_id }} · режим {{ run.mode }}. Страница обновляется без перезагрузки.</p>
+  <nav class="nav" style="margin-bottom:1rem">
+    <a href="/ui/projects/{{ run.project_id }}">Данные и профиль</a>
+    <a class="active" href="/ui/runs/{{ run.run_id }}">Запуск и ход анализа</a>
+    <a href="/ui/runs/{{ run.run_id }}/results">Результаты и экспорт</a>
+  </nav>
+  <div class="grid grid-4">
+    <div class="card metric"><div class="k">Текущий этап</div><div class="v" id="metric-stage">{{ progress.stage_label }}</div></div>
+    <div class="card metric"><div class="k">Выполнение</div><div class="v" id="metric-percent">{{ progress.percent }}%</div></div>
+    <div class="card metric"><div class="k">Прошло времени</div><div class="v" id="metric-elapsed">—</div></div>
+    <div class="card metric"><div class="k">Токены вход / выход</div><div class="v" id="metric-tokens">{{ progress.tokens_in }} / {{ progress.tokens_out }}</div></div>
+  </div>
+  <section class="card">
+    <div class="grid grid-2">
+      <div>
+        <div class="k muted">Провайдер и модель</div>
+        <div id="metric-provider">{{ progress.provider }} / {{ progress.model }}</div>
+      </div>
+      <div>
+        <div class="k muted">Счётчики</div>
+        <div id="metric-counts">{{ progress.artifacts }} артефактов · {{ progress.hypotheses }} гипотез</div>
+      </div>
+    </div>
+    <div class="progress" style="margin-top:0.8rem"><span id="progress-bar" style="width: {{ progress.percent }}%"></span></div>
+  </section>
+  <section class="card">
+    <h2>Этапы</h2>
+    <div class="steps" id="stage-list">
+      {% for stage in progress.stages %}
+        <div class="step {{ stage.state }}">
+          <div class="name">{{ stage.label }}</div>
+          <span class="pill {{ stage.state }}{% if stage.state == 'running' %} pulse{% endif %}">{{ stage.state_label }}</span>
+        </div>
+      {% endfor %}
+    </div>
+  </section>
+  <section class="card">
+    <h2>Запуск</h2>
+    <button type="button" data-scope="full">Запустить анализ</button>
+    <button type="button" class="secondary" data-scope="analysis">Только разбор источников</button>
+    <button type="button" class="secondary" data-scope="generation">Только гипотезы</button>
+    <button type="button" class="secondary" data-scope="critique">Только проверка</button>
+    {% if run.provider_mode == "MOCK" %}
+      <button type="button" class="warn" data-scope="demo">Учебный цикл до экспорта</button>
+    {% endif %}
+    <p class="muted">Если таблицы ещё не загружены, разбор остановится и покажет причину у соответствующего агента.</p>
+    <form method="post" action="/ui/runs/{{ run.run_id }}/action" style="margin-top:0.6rem">
+      <button class="secondary" name="action" value="pause">Пауза</button>
+      <button class="secondary" name="action" value="resume">Продолжить</button>
+      <button class="secondary" name="action" value="cancel">Отмена</button>
+    </form>
+  </section>
+  <section class="card">
+    <h2>Агенты</h2>
+    <div class="agents" id="agent-list">
+      {% for agent in progress.agents %}
+        <article class="agent">
+          <header>
+            <div>
+              <h3>{{ agent.id }} · {{ agent.name }}</h3>
+              <div class="muted">{{ agent.role }}</div>
+            </div>
+            <span class="pill {{ agent.state }}">{{ agent.state_label }}</span>
+          </header>
+          <div class="meta">Попытки: {{ agent.attempts }} · токены: {{ agent.tokens_in }} / {{ agent.tokens_out }}{% if agent.batches %} · пакеты: {{ agent.batches }}{% endif %}</div>
+          {% if agent.error %}
+            <details><summary>Показать причину</summary><pre>{{ agent.error }}</pre></details>
+          {% endif %}
+        </article>
+      {% endfor %}
+    </div>
+  </section>
+  <section class="card">
+    <h2>Лента событий</h2>
+    <ul class="feed" id="event-feed">
+      {% for event in progress.events %}
+        <li><time>{{ event.timestamp }}</time><strong>{{ event.label }}</strong>{% if event.reason %}<div class="muted">{{ event.reason }}</div>{% endif %}</li>
+      {% else %}
+        <li class="muted">Событий пока нет.</li>
+      {% endfor %}
+    </ul>
+  </section>
+</div>
 {% endblock %}

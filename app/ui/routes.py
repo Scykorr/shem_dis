@@ -16,6 +16,44 @@ def render(request: Request, name: str, **ctx):
     return templates.TemplateResponse(request, name, ctx)
 
 
+def _project_context(c, project, sources, datasets, runs):
+    partitions = {"exploratory": 0, "validation": 0, "holdout": 0, "total": 0}
+    for row in c["db"].execute(
+        "SELECT partition, COUNT(*) AS n FROM evidence WHERE project_id=? GROUP BY partition",
+        (project["project_id"],),
+    ):
+        key = row["partition"] if row["partition"] in partitions else None
+        if key:
+            partitions[key] = row["n"]
+        partitions["total"] += row["n"]
+    sample_rows = []
+    sample_cols = []
+    if datasets:
+        rows = c["data"].load_rows(datasets[-1]["dataset_id"])[:8]
+        for row in rows:
+            payload = row.get("payload") or {}
+            sample_rows.append(payload)
+            for col in payload:
+                if col not in sample_cols and not str(col).startswith("_"):
+                    sample_cols.append(col)
+        sample_cols = sample_cols[:8]
+    profile = None
+    if (project.get("passport") or {}).get("profile_id") == "vologda":
+        from app.data.profile import load_profile, profile_coverage_report
+
+        profile = profile_coverage_report(load_profile("vologda"))
+    return {
+        "project": project,
+        "sources": sources,
+        "datasets": datasets,
+        "runs": runs,
+        "partitions": partitions,
+        "sample_rows": sample_rows,
+        "sample_cols": sample_cols,
+        "profile": profile,
+    }
+
+
 @router.get("/", response_class=HTMLResponse)
 def home(request: Request):
     projects = container()["projects"].list()
@@ -29,6 +67,8 @@ def ui_create_project(
     region: str = Form(...),
     period: str = Form(...),
     criterion: str = Form("описание"),
+    source_variant: str = Form("A"),
+    profile_id: str = Form(""),
 ):
     container()["projects"].create(
         {
@@ -45,7 +85,10 @@ def ui_create_project(
             },
             "target_material": "аналитическая справка",
             "mode": "M",
-        }
+            "source_variant": source_variant if source_variant in {"A", "B"} else "A",
+            "profile_id": profile_id or None,
+        },
+        {"source_variant": source_variant if source_variant in {"A", "B"} else "A"},
     )
     return RedirectResponse("/", status_code=303)
 
@@ -56,8 +99,8 @@ def project_page(request: Request, project_id: str):
     project = c["projects"].get(project_id)
     sources = [dict(r) for r in c["db"].execute("SELECT * FROM sources WHERE project_id=?", (project_id,))]
     datasets = [dict(r) for r in c["db"].execute("SELECT dataset_id, status, kind, quality_report_json FROM datasets WHERE project_id=?", (project_id,))]
-    runs = [dict(r) for r in c["db"].execute("SELECT run_id, mode, status, started_at FROM runs WHERE project_id=?", (project_id,))]
-    return render(request, "project.html", project=project, sources=sources, datasets=datasets, runs=runs, preview=None, title=project["title"])
+    runs = [dict(r) for r in c["db"].execute("SELECT run_id, mode, status, started_at FROM runs WHERE project_id=? ORDER BY started_at DESC", (project_id,))]
+    return render(request, "project.html", title=project["title"], preview=None, **_project_context(c, project, sources, datasets, runs))
 
 
 @router.post("/ui/projects/{project_id}/preview")
@@ -74,18 +117,10 @@ async def ui_preview(request: Request, project_id: str, file: UploadFile = File(
     project = c["projects"].get(project_id)
     sources = [dict(r) for r in c["db"].execute("SELECT * FROM sources WHERE project_id=?", (project_id,))]
     datasets = [dict(r) for r in c["db"].execute("SELECT dataset_id, status, kind, quality_report_json FROM datasets WHERE project_id=?", (project_id,))]
-    runs = [dict(r) for r in c["db"].execute("SELECT run_id, mode, status, started_at FROM runs WHERE project_id=?", (project_id,))]
-    return render(
-        request,
-        "project.html",
-        project=project,
-        sources=sources,
-        datasets=datasets,
-        runs=runs,
-        preview=preview,
-        upload_name=file.filename,
-        title=project["title"],
-    )
+    runs = [dict(r) for r in c["db"].execute("SELECT run_id, mode, status, started_at FROM runs WHERE project_id=? ORDER BY started_at DESC", (project_id,))]
+    ctx = _project_context(c, project, sources, datasets, runs)
+    ctx.update({"preview": preview, "upload_name": file.filename})
+    return render(request, "project.html", title=project["title"], **ctx)
 
 
 @router.post("/ui/projects/{project_id}/import")
@@ -152,30 +187,78 @@ def ui_create_run(
             "max_output_tokens": 8192,
             "context_limit": 24576,
         }
+    if provider_mode == "EXTERNAL_API":
+        profile = {
+            "id": "external",
+            "mode": "EXTERNAL_API",
+            "provider_kind": "openai_chat",
+            "base_url": base_url,
+            "model_id": model_id or "unset",
+            "timeout_s": timeout_s,
+            "prompt_profile": "full",
+        }
     run = container()["orch"].create_run(project_id, mode=mode, provider_mode=provider_mode, profile=profile)
     return RedirectResponse(f"/ui/runs/{run['run_id']}", status_code=303)
 
 
 @router.get("/ui/runs/{run_id}", response_class=HTMLResponse)
 def run_page(request: Request, run_id: str):
+    from app.orchestration.background import job_status
+    from app.ui.progress import build_progress
+
+    c = container()
+    run = c["orch"].get_run(run_id)
+    progress = build_progress(c["db"], run_id, job_status(run_id))
+    return render(request, "run.html", run=run, progress=progress, title="Ход анализа")
+
+
+@router.get("/ui/runs/{run_id}/results", response_class=HTMLResponse)
+def results_page(request: Request, run_id: str):
+    import json
+
     c = container()
     run = c["orch"].get_run(run_id)
     hyps = c["orch"].registry.ranked(run_id)
     blocks = c["orch"].registry.active_blocks(run_id)
-    events = c["audit"].list_events(run_id=run_id, limit=50)
-    claims = c["reports"].load_claims(run_id)
     report = c["reports"].latest_report(run_id)
+    calculations = [dict(r) for r in c["db"].execute("SELECT method_id, status, n, result_json FROM calculations WHERE project_id=? ORDER BY created_at", (run["project_id"],))]
+    critiques = []
+    for row in c["db"].execute("SELECT review_id, payload_json FROM critiques WHERE run_id=?", (run_id,)):
+        critiques.append({"review_id": row["review_id"], "payload": json.loads(row["payload_json"])})
+    artifacts = []
+    for row in c["db"].execute("SELECT artifact_id, kind, payload_json FROM artifacts WHERE run_id=? ORDER BY created_at", (run_id,)):
+        payload = json.loads(row["payload_json"])
+        summary = payload.get("status") or payload.get("kind") or row["kind"]
+        if isinstance(payload.get("output"), dict):
+            summary = f"{payload.get('status')}: " + ", ".join(list(payload["output"].keys())[:4])
+        artifacts.append(
+            {
+                "artifact_id": row["artifact_id"],
+                "kind": row["kind"],
+                "summary": str(summary),
+                "payload_json": row["payload_json"],
+            }
+        )
     return render(
         request,
-        "run.html",
+        "results.html",
         run=run,
         hyps=hyps,
         blocks=blocks,
-        events=events,
-        claims=claims,
         report=report,
-        title=f"Запуск {run_id}",
+        calculations=calculations,
+        critiques=critiques,
+        artifacts=artifacts,
+        title="Результаты и экспорт",
     )
+
+
+@router.post("/ui/runs/{run_id}/export")
+def ui_export(run_id: str):
+    c = container()
+    run = c["orch"].get_run(run_id)
+    c["reports"].render_and_export(run_id, run["project_id"])
+    return RedirectResponse(f"/ui/runs/{run_id}/results", status_code=303)
 
 
 @router.post("/ui/runs/{run_id}/action")

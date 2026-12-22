@@ -1,20 +1,41 @@
 {% extends "base.html" %}
 {% block content %}
 <h1>{{ project.title }}</h1>
+<p class="lead">Данные и профиль. Вопрос: {{ project.passport.question }}</p>
+<nav class="nav" style="margin-bottom:1rem">
+  <a class="active" href="/ui/projects/{{ project.project_id }}">Данные и профиль</a>
+  {% if runs %}
+    <a href="/ui/runs/{{ runs[0].run_id }}">Запуск и ход анализа</a>
+    <a href="/ui/runs/{{ runs[0].run_id }}/results">Результаты и экспорт</a>
+  {% endif %}
+</nav>
+<div class="grid grid-4">
+  <div class="card metric"><div class="k">Вариант источников</div><div class="v">{{ project.passport.source_variant or project.config.source_variant or "A" }}</div></div>
+  <div class="card metric"><div class="k">Профиль</div><div class="v">{{ project.passport.profile_id or "не выбран" }}</div></div>
+  <div class="card metric"><div class="k">Источники</div><div class="v">{{ sources|length }}</div></div>
+  <div class="card metric"><div class="k">Наборы</div><div class="v">{{ datasets|length }}</div></div>
+</div>
+{% if profile %}
 <section class="card">
-  <p><strong>Вопрос:</strong> {{ project.passport.question }}</p>
-  <p><strong>Территория:</strong> {{ project.passport.scope.region }}; <strong>период:</strong> {{ project.passport.scope.period }}</p>
-  <p class="muted">Статус проекта: {{ "активен" if project.status == "active" else ("в архиве" if project.status == "archived" else project.status) }}. Архивирование не удаляет журнал.</p>
+  <h2>Профиль Вологодской области</h2>
+  <p>Статус: проект, требуется утверждение исследователем. Источники по ссылкам ещё не перепроверены.</p>
+  <div class="grid grid-4">
+    <div class="metric"><div class="k">Источники реестра</div><div class="v">{{ profile.source_registry_entries }}</div></div>
+    <div class="metric"><div class="k">Переменные</div><div class="v">{{ profile.variable_catalog_entries }}</div></div>
+    <div class="metric"><div class="k">Коллизии кодов</div><div class="v">{{ profile.collisions|length }}</div></div>
+    <div class="metric"><div class="k">Месячные ряды</div><div class="v">{{ profile.monthly_periods }} × {{ profile.monthly_variables }}</div></div>
+  </div>
+  <p class="muted">Коллизии: {% for c in profile.collisions %}{{ c.original_code }}{% if not loop.last %}, {% endif %}{% endfor %}</p>
 </section>
+{% endif %}
 <section class="card">
-  <h2>Данные</h2>
-  <p>Загрузите CSV/XLSX, выберите лист, вид данных, классификацию и маппинг. Исходник сохраняется с SHA-256. Для ПДн укажите <code>restricted</code> или <code>personal</code>.</p>
+  <h2>Загрузка таблицы</h2>
   <form method="post" action="/ui/projects/{{ project.project_id }}/preview" enctype="multipart/form-data">
-    <label>Файл для просмотра листов <input type="file" name="file" required></label>
+    <label>Файл CSV или XLSX <input type="file" name="file" required></label>
     <button type="submit">Показать листы и колонки</button>
   </form>
   {% if preview %}
-    <p>Листы: {% for s in preview.sheets %}{{ s.sheet }} ({{ s.n_rows }} строк; {{ s.columns|join(", ") }}){% if not loop.last %}; {% endif %}{% endfor %}</p>
+    <p>Листы: {% for s in preview.sheets %}{{ s.sheet }} ({{ s.n_rows }} строк){% if not loop.last %}; {% endif %}{% endfor %}</p>
   {% endif %}
   <form method="post" action="/ui/projects/{{ project.project_id }}/import" enctype="multipart/form-data">
     <label>Файл <input type="file" name="file" required></label>
@@ -30,22 +51,25 @@
     </label>
     <label>Классификация
       <select name="classification">
-        <option value="open_aggregated">open_aggregated</option>
-        <option value="deidentified_aggregated">deidentified_aggregated</option>
-        <option value="restricted">restricted</option>
-        <option value="personal">personal</option>
-        <option value="confidential">confidential</option>
-        <option value="unknown">unknown</option>
+        <option value="open_aggregated">открытые агрегаты</option>
+        <option value="deidentified_aggregated">обезличенные агрегаты</option>
+        <option value="restricted">ограниченный доступ</option>
+        <option value="personal">персональные данные</option>
+        <option value="confidential">конфиденциально</option>
+        <option value="unknown">допуск не указан</option>
       </select>
     </label>
     <label>Формат даты <input name="date_format" placeholder="%Y-%m-%d %H:%M:%S"></label>
     <label>Десятичный разделитель <input name="decimal" value="."></label>
     <label><input type="checkbox" name="wide_to_long" value="1"> Развернуть широкую таблицу в длинный формат</label>
-    <label>Маппинг JSON
-      <textarea name="mapping_json" rows="8">{"indicator_code":"indicator_code","indicator_name":"indicator_name","value":"value","unit":"unit","region":{"$const":"Учебный регион"},"period_start":"period_start","period_end":"period_end","periodicity":"periodicity","version":"version","source":"source","locator":"locator"}</textarea>
+    <label>Сопоставление колонок
+      <textarea name="mapping_json" rows="6">{"indicator_code":"indicator_code","indicator_name":"indicator_name","value":"value","unit":"unit","region":{"$const":"Учебный регион"},"period_start":"period_start","period_end":"period_end","periodicity":"periodicity","version":"version","source":"source","locator":"locator"}</textarea>
     </label>
     <button type="submit">Импортировать</button>
   </form>
+</section>
+<section class="card">
+  <h2>Загруженные наборы</h2>
   {% for d in datasets %}
     <form method="post" action="/ui/datasets/{{ d.dataset_id }}/approve">
       <input type="hidden" name="project_id" value="{{ project.project_id }}">
@@ -62,35 +86,59 @@
     {% endfor %}
     </tbody>
   </table>
+  {% if sample_rows %}
+    <h2>Просмотр таблицы</h2>
+    <table>
+      <thead><tr>{% for col in sample_cols %}<th>{{ col }}</th>{% endfor %}</tr></thead>
+      <tbody>
+      {% for row in sample_rows %}
+        <tr>{% for col in sample_cols %}<td>{{ row.get(col, "—") }}</td>{% endfor %}</tr>
+      {% endfor %}
+      </tbody>
+    </table>
+  {% endif %}
 </section>
 <section class="card">
-  <h2>Запуск</h2>
+  <h2>Разбиение</h2>
+  <div class="grid grid-4">
+    <div class="metric"><div class="k">Разведочная часть</div><div class="v">{{ partitions.exploratory }}</div></div>
+    <div class="metric"><div class="k">Промежуточная</div><div class="v">{{ partitions.validation }}</div></div>
+    <div class="metric"><div class="k">Контрольная</div><div class="v">{{ partitions.holdout }}</div></div>
+    <div class="metric"><div class="k">Всего записей</div><div class="v">{{ partitions.total }}</div></div>
+  </div>
+</section>
+<section class="card">
+  <h2>Новый запуск</h2>
   <form method="post" action="/ui/projects/{{ project.project_id }}/runs">
     <label>Режим
       <select name="mode">
-        <option value="M">M — многоагентный</option>
-        <option value="S">S — статистический</option>
-        <option value="U">U — одноагентный</option>
-        <option value="I">I — независимые генерации</option>
+        <option value="M">Многоагентный</option>
+        <option value="S">Статистический</option>
+        <option value="U">Одноагентный</option>
+        <option value="I">Независимые генерации</option>
       </select>
     </label>
     <label>Провайдер
       <select name="provider_mode">
-        <option value="MOCK">MOCK</option>
-        <option value="LOCAL">LOCAL</option>
-        <option value="EXTERNAL_API">EXTERNAL_API</option>
+        <option value="MOCK">Учебный MOCK</option>
+        <option value="LOCAL">Локальная модель</option>
+        <option value="EXTERNAL_API">Облачный API</option>
       </select>
     </label>
-    <label>LOCAL base_url <input name="base_url" value="http://127.0.0.1:11434/v1"></label>
-    <label>LOCAL model_id <input name="model_id" placeholder="my-qwen:latest"></label>
-    <label>Тайм-аут, с <input name="timeout_s" value="180"></label>
+    <label>Адрес локального сервера <input name="base_url" value="http://127.0.0.1:11434/v1"></label>
+    <label>Модель <input name="model_id" placeholder="qwen3-14b-q5"></label>
+    <label>Тайм-аут, секунды <input name="timeout_s" value="180"></label>
     <button type="submit">Создать прогон</button>
   </form>
   <table>
     <thead><tr><th>Прогон</th><th>Режим</th><th>Статус</th></tr></thead>
     <tbody>
     {% for r in runs %}
-      <tr><td><a href="/ui/runs/{{ r.run_id }}">{{ r.run_id }}</a></td><td>{{ r.mode }}</td><td>{{ r.status }}</td></tr>
+      <tr>
+        <td><a href="/ui/runs/{{ r.run_id }}">Открыть ход анализа</a></td>
+        <td>{{ r.mode }}</td>
+        <td>{{ r.status }}</td>
+      </tr>
     {% else %}
       <tr><td colspan="3">Прогонов нет.</td></tr>
     {% endfor %}
