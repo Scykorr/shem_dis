@@ -69,8 +69,9 @@ class HttpJsonClient:
         allowlisted: list[str] | None = None,
     ) -> httpx.Response:
         try:
+            timeout = httpx.Timeout(self.timeout_s, connect=min(15.0, float(self.timeout_s)))
             with httpx.Client(
-                timeout=self.timeout_s,
+                timeout=timeout,
                 verify=self.verify,
                 follow_redirects=False,
             ) as client:
@@ -99,7 +100,17 @@ def parse_chat_completion(payload: dict[str, Any]) -> tuple[str, str | None, dic
     finish = None
     if choices:
         message = choices[0].get("message") or {}
-        text = message.get("content") or ""
+        content = message.get("content") or ""
+        if isinstance(content, list):
+            parts = []
+            for item in content:
+                if isinstance(item, dict):
+                    parts.append(str(item.get("text") or item.get("content") or ""))
+                else:
+                    parts.append(str(item))
+            text = "".join(parts)
+        else:
+            text = str(content)
         finish = choices[0].get("finish_reason")
     usage = payload.get("usage")
     request_id = payload.get("id")
@@ -107,18 +118,28 @@ def parse_chat_completion(payload: dict[str, Any]) -> tuple[str, str | None, dic
 
 
 def extract_json_object(text: str) -> dict[str, Any] | None:
-    text = text.strip()
+    import re
+
     if not text:
         return None
+    cleaned = str(text).strip()
+    cleaned = re.sub(r"<think>.*?</think>", "", cleaned, flags=re.DOTALL | re.IGNORECASE)
+    cleaned = re.sub(r"<thinking>.*?</thinking>", "", cleaned, flags=re.DOTALL | re.IGNORECASE)
+    fence = re.search(r"```(?:json)?\s*(\{.*?\})\s*```", cleaned, flags=re.DOTALL | re.IGNORECASE)
+    if fence:
+        cleaned = fence.group(1)
+    cleaned = cleaned.strip()
+    if not cleaned:
+        return None
     try:
-        obj = json.loads(text)
+        obj = json.loads(cleaned)
         return obj if isinstance(obj, dict) else None
     except json.JSONDecodeError:
-        start = text.find("{")
-        end = text.rfind("}")
+        start = cleaned.find("{")
+        end = cleaned.rfind("}")
         if start >= 0 and end > start:
             try:
-                obj = json.loads(text[start : end + 1])
+                obj = json.loads(cleaned[start : end + 1])
                 return obj if isinstance(obj, dict) else None
             except json.JSONDecodeError:
                 return None

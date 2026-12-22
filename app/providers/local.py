@@ -24,7 +24,9 @@ class LocalAdapter:
             raise ProviderError("Не задан base_url локального сервера", "CONFIG")
         assert_local_url(profile.base_url, profile.allowlisted_host)
         self.profile = profile
-        self.client = HttpJsonClient(timeout_s=profile.timeout_s, verify=True)
+        timeout = float(profile.timeout_s or 180.0)
+        self.profile.timeout_s = timeout
+        self.client = HttpJsonClient(timeout_s=timeout, verify=True)
 
     def _url(self, path: str) -> str:
         base = self.profile.base_url.rstrip("/") + "/"

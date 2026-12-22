@@ -51,6 +51,33 @@ def cmd_demo(args: argparse.Namespace) -> None:
     print(json.dumps({"project_id": project["project_id"], **result}, ensure_ascii=False, indent=2, default=str))
 
 
+def cmd_run(args: argparse.Namespace) -> None:
+    settings, db, audit = bootstrap()
+    orch = Orchestrator(db, audit, settings.data_dir)
+    profile = None
+    if args.provider == "LOCAL":
+        profile = {
+            "id": "local-cli",
+            "mode": "LOCAL",
+            "provider_kind": args.provider_kind,
+            "base_url": args.base_url,
+            "model_id": args.model,
+            "timeout_s": args.timeout,
+            "prompt_profile": args.prompt_profile,
+            "supports_json_schema": False,
+            "max_retries": 2,
+        }
+    run = orch.create_run(args.project_id, mode=args.mode, provider_mode=args.provider, profile=profile)
+    print(json.dumps({"run_id": run["run_id"], "status": run["status"], "profile": run["config"]["profile"]}, ensure_ascii=False, indent=2))
+    if args.approve_data:
+        orch.approve_data(run["run_id"])
+    if args.analyze:
+        if orch.get_run(run["run_id"])["status"] == "DRAFT":
+            orch.approve_data(run["run_id"])
+        result = orch.run_analysis(run["run_id"])
+        print(json.dumps({k: (v.get("output") or {}).get("status") if isinstance(v, dict) else v for k, v in result.items()}, ensure_ascii=False, indent=2))
+
+
 def cmd_serve(args: argparse.Namespace) -> None:
     import uvicorn
 
@@ -65,11 +92,24 @@ def main() -> None:
     serve = sub.add_parser("serve", help="Запустить локальный веб-интерфейс")
     serve.add_argument("--host", default=None)
     serve.add_argument("--port", type=int, default=None)
+    run = sub.add_parser("run", help="Создать прогон проекта, в том числе LOCAL/Ollama")
+    run.add_argument("--project-id", required=True)
+    run.add_argument("--mode", default="M", choices=["S", "U", "I", "M"])
+    run.add_argument("--provider", default="MOCK", choices=["MOCK", "LOCAL", "EXTERNAL_API"])
+    run.add_argument("--base-url", default="http://127.0.0.1:11434/v1")
+    run.add_argument("--model", default="my-qwen:latest")
+    run.add_argument("--timeout", type=float, default=180)
+    run.add_argument("--provider-kind", default="ollama")
+    run.add_argument("--prompt-profile", default="full", choices=["full", "compact"])
+    run.add_argument("--approve-data", action="store_true")
+    run.add_argument("--analyze", action="store_true")
     args = parser.parse_args()
     if args.cmd == "demo":
         cmd_demo(args)
     elif args.cmd == "serve":
         cmd_serve(args)
+    elif args.cmd == "run":
+        cmd_run(args)
 
 
 if __name__ == "__main__":

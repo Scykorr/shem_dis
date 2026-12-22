@@ -16,7 +16,7 @@ class ModelProfile:
     top_p: float | None = None
     max_output_tokens: int = 2000
     context_limit: int = 8192
-    timeout_s: float = 60.0
+    timeout_s: float = 180.0
     max_retries: int = 2
     supports_json_schema: bool = False
     supports_seed: bool = False
