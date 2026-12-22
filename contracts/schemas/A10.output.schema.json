@@ -6,7 +6,7 @@
       "type": "string",
       "minLength": 1,
       "enum": [
-        "5.0-reg.1"
+        "5.1-reg.1"
       ]
     },
     "agent_id": {
@@ -212,6 +212,158 @@
             "type": "string",
             "minLength": 1
           }
+        },
+        "measurement": {
+          "anyOf": [
+            {
+              "type": "object",
+              "additionalProperties": false,
+              "properties": {
+                "variable_id": {
+                  "type": "string",
+                  "minLength": 1
+                },
+                "block_id": {
+                  "type": "string",
+                  "minLength": 1
+                },
+                "period_kind": {
+                  "type": "string",
+                  "minLength": 1
+                },
+                "reference_start": {
+                  "anyOf": [
+                    {
+                      "type": "string",
+                      "minLength": 1
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ]
+                },
+                "reference_end": {
+                  "anyOf": [
+                    {
+                      "type": "string",
+                      "minLength": 1
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ]
+                },
+                "field_start": {
+                  "anyOf": [
+                    {
+                      "type": "string",
+                      "minLength": 1
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ]
+                },
+                "field_end": {
+                  "anyOf": [
+                    {
+                      "type": "string",
+                      "minLength": 1
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ]
+                },
+                "comparison_basis": {
+                  "anyOf": [
+                    {
+                      "type": "string",
+                      "minLength": 1
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ]
+                },
+                "scale": {
+                  "type": "string",
+                  "minLength": 1
+                },
+                "denominator": {
+                  "anyOf": [
+                    {
+                      "type": "string",
+                      "minLength": 1
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ]
+                },
+                "source_version": {
+                  "type": "string",
+                  "minLength": 1
+                },
+                "lineage_id": {
+                  "type": "string",
+                  "minLength": 1
+                },
+                "n_base": {
+                  "anyOf": [
+                    {
+                      "type": "integer",
+                      "minimum": 0
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ]
+                },
+                "n_analyzed": {
+                  "anyOf": [
+                    {
+                      "type": "integer",
+                      "minimum": 0
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ]
+                },
+                "value_status": {
+                  "type": "string",
+                  "enum": [
+                    "OBSERVED",
+                    "PROVISIONAL",
+                    "MISSING",
+                    "CONFLICT",
+                    "DERIVED"
+                  ]
+                }
+              },
+              "required": [
+                "variable_id",
+                "block_id",
+                "period_kind",
+                "reference_start",
+                "reference_end",
+                "field_start",
+                "field_end",
+                "comparison_basis",
+                "scale",
+                "denominator",
+                "source_version",
+                "lineage_id",
+                "n_base",
+                "n_analyzed",
+                "value_status"
+              ]
+            },
+            {
+              "type": "null"
+            }
+          ]
         }
       },
       "required": [
@@ -226,7 +378,8 @@
         "evidence_status",
         "origin_group",
         "partition",
-        "limitations"
+        "limitations",
+        "measurement"
       ]
     },
     "calculation": {
@@ -295,6 +448,73 @@
             "FAILED",
             "BLOCKED"
           ]
+        },
+        "block_ids": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "minLength": 1
+          }
+        },
+        "pair_id": {
+          "anyOf": [
+            {
+              "type": "string",
+              "minLength": 1
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "family_id": {
+          "anyOf": [
+            {
+              "type": "string",
+              "minLength": 1
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "partition": {
+          "type": "string",
+          "enum": [
+            "exploratory",
+            "validation",
+            "holdout",
+            "reference"
+          ]
+        },
+        "coverage": {
+          "anyOf": [
+            {
+              "type": "string",
+              "minLength": 1
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "multiplicity_method": {
+          "anyOf": [
+            {
+              "type": "string",
+              "minLength": 1
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "diagnostics": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "minLength": 1
+          }
         }
       },
       "required": [
@@ -309,7 +529,14 @@
         "warnings",
         "software_version",
         "script_hash",
-        "status"
+        "status",
+        "block_ids",
+        "pair_id",
+        "family_id",
+        "partition",
+        "coverage",
+        "multiplicity_method",
+        "diagnostics"
       ]
     },
     "observation": {
@@ -388,7 +615,12 @@
             "lag_align",
             "linear_regression",
             "sensitivity",
-            "visualize"
+            "visualize",
+            "partial_correlation",
+            "pca",
+            "cluster",
+            "multiplicity_adjust",
+            "time_series_diagnostics"
           ]
         },
         "variable_refs": {
@@ -414,6 +646,55 @@
         "purpose": {
           "type": "string",
           "minLength": 1
+        },
+        "block_ids": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "minLength": 1
+          }
+        },
+        "pair_id": {
+          "anyOf": [
+            {
+              "type": "string",
+              "minLength": 1
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "family_id": {
+          "anyOf": [
+            {
+              "type": "string",
+              "minLength": 1
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "partition": {
+          "type": "string",
+          "enum": [
+            "exploratory",
+            "validation",
+            "holdout",
+            "reference"
+          ]
+        },
+        "comparison_basis": {
+          "anyOf": [
+            {
+              "type": "string",
+              "minLength": 1
+            },
+            {
+              "type": "null"
+            }
+          ]
         }
       },
       "required": [
@@ -423,7 +704,12 @@
         "params",
         "filters",
         "assumptions",
-        "purpose"
+        "purpose",
+        "block_ids",
+        "pair_id",
+        "family_id",
+        "partition",
+        "comparison_basis"
       ]
     },
     "proposition": {
@@ -688,6 +974,57 @@
           "enum": [
             "A05"
           ]
+        },
+        "block_ids": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "minLength": 1
+          }
+        },
+        "pair_id": {
+          "anyOf": [
+            {
+              "type": "string",
+              "minLength": 1
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "joint_n": {
+          "anyOf": [
+            {
+              "type": "integer",
+              "minimum": 0
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "family_id": {
+          "anyOf": [
+            {
+              "type": "string",
+              "minLength": 1
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "comparison_basis": {
+          "anyOf": [
+            {
+              "type": "string",
+              "minLength": 1
+            },
+            {
+              "type": "null"
+            }
+          ]
         }
       },
       "required": [
@@ -715,7 +1052,12 @@
         "limitations",
         "state",
         "duplicate_of",
-        "created_by"
+        "created_by",
+        "block_ids",
+        "pair_id",
+        "joint_n",
+        "family_id",
+        "comparison_basis"
       ]
     },
     "finding": {
@@ -1092,6 +1434,75 @@
         "inconclusive_condition": {
           "type": "string",
           "minLength": 1
+        },
+        "block_ids": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "minLength": 1
+          }
+        },
+        "pair_id": {
+          "anyOf": [
+            {
+              "type": "string",
+              "minLength": 1
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "family_id": {
+          "anyOf": [
+            {
+              "type": "string",
+              "minLength": 1
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "joint_n": {
+          "anyOf": [
+            {
+              "type": "integer",
+              "minimum": 0
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "predictor_count": {
+          "anyOf": [
+            {
+              "type": "integer",
+              "minimum": 0
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "comparison_basis": {
+          "anyOf": [
+            {
+              "type": "string",
+              "minLength": 1
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "preprocessing_partition": {
+          "type": "string",
+          "enum": [
+            "exploratory",
+            "none"
+          ]
         }
       },
       "required": [
@@ -1106,7 +1517,14 @@
         "decision_rule",
         "multiplicity_rule",
         "stop_rule",
-        "inconclusive_condition"
+        "inconclusive_condition",
+        "block_ids",
+        "pair_id",
+        "family_id",
+        "joint_n",
+        "predictor_count",
+        "comparison_basis",
+        "preprocessing_partition"
       ]
     },
     "claim": {
@@ -1390,6 +1808,57 @@
         "alt_text": {
           "type": "string",
           "minLength": 1
+        },
+        "block_ids": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "minLength": 1
+          }
+        },
+        "comparison_basis": {
+          "anyOf": [
+            {
+              "type": "string",
+              "minLength": 1
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "period_kind": {
+          "anyOf": [
+            {
+              "type": "string",
+              "minLength": 1
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "denominator": {
+          "anyOf": [
+            {
+              "type": "string",
+              "minLength": 1
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "joint_n": {
+          "anyOf": [
+            {
+              "type": "integer",
+              "minimum": 0
+            },
+            {
+              "type": "null"
+            }
+          ]
         }
       },
       "required": [
@@ -1407,7 +1876,12 @@
         "source_ids",
         "claim_ids",
         "flags",
-        "alt_text"
+        "alt_text",
+        "block_ids",
+        "comparison_basis",
+        "period_kind",
+        "denominator",
+        "joint_n"
       ]
     },
     "brief": {

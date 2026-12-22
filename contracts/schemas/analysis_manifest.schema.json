@@ -1,0 +1,301 @@
+{
+  "type": "object",
+  "additionalProperties": false,
+  "properties": {
+    "schema_version": {
+      "type": "string",
+      "enum": [
+        "5.1-reg.1"
+      ]
+    },
+    "dataset_context": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "dataset_id": {
+          "type": "string",
+          "minLength": 1
+        },
+        "dataset_hash": {
+          "type": "string",
+          "minLength": 1
+        },
+        "source_variant": {
+          "type": "string",
+          "enum": [
+            "A",
+            "B",
+            "V"
+          ]
+        },
+        "media_availability": {
+          "type": "string",
+          "enum": [
+            "PRESENT",
+            "ABSENT",
+            "NOT_APPLICABLE"
+          ]
+        },
+        "ant_availability": {
+          "type": "string",
+          "enum": [
+            "PRESENT",
+            "NOT_AVAILABLE",
+            "NOT_APPLICABLE"
+          ]
+        },
+        "stage": {
+          "type": "string",
+          "enum": [
+            "PREPARE",
+            "INTRA_BLOCK",
+            "INTER_BLOCK",
+            "GENERAL"
+          ]
+        },
+        "block_ids": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "minLength": 1
+          }
+        },
+        "packet_id": {
+          "type": "string",
+          "minLength": 1
+        },
+        "manifest_hash": {
+          "type": "string",
+          "minLength": 1
+        },
+        "allowed_variable_ids": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "minLength": 1
+          }
+        },
+        "allowed_pair_ids": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "minLength": 1
+          }
+        },
+        "allowed_family_ids": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "minLength": 1
+          }
+        },
+        "holdout_authorized": {
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "dataset_id",
+        "dataset_hash",
+        "source_variant",
+        "media_availability",
+        "ant_availability",
+        "stage",
+        "block_ids",
+        "packet_id",
+        "manifest_hash",
+        "allowed_variable_ids",
+        "allowed_pair_ids",
+        "allowed_family_ids",
+        "holdout_authorized"
+      ]
+    },
+    "blocks": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "block_id": {
+            "type": "string",
+            "minLength": 1
+          },
+          "label": {
+            "type": "string",
+            "minLength": 1
+          },
+          "variable_ids": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "minLength": 1
+            }
+          }
+        },
+        "required": [
+          "block_id",
+          "label",
+          "variable_ids"
+        ]
+      }
+    },
+    "pairs": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "pair_id": {
+            "type": "string",
+            "minLength": 1
+          },
+          "left_variable_id": {
+            "type": "string",
+            "minLength": 1
+          },
+          "right_variable_id": {
+            "type": "string",
+            "minLength": 1
+          },
+          "match_kind": {
+            "type": "string",
+            "enum": [
+              "numeric",
+              "thematic_only",
+              "not_comparable"
+            ]
+          },
+          "reference_rule": {
+            "type": "string",
+            "minLength": 1
+          },
+          "lag_rule": {
+            "anyOf": [
+              {
+                "type": "string",
+                "minLength": 1
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "rationale": {
+            "type": "string",
+            "minLength": 1
+          }
+        },
+        "required": [
+          "pair_id",
+          "left_variable_id",
+          "right_variable_id",
+          "match_kind",
+          "reference_rule",
+          "lag_rule",
+          "rationale"
+        ]
+      }
+    },
+    "families": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "family_id": {
+            "type": "string",
+            "minLength": 1
+          },
+          "planned_pair_ids": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "minLength": 1
+            }
+          },
+          "method_ids": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "minLength": 1
+            }
+          },
+          "adjustment": {
+            "type": "string",
+            "enum": [
+              "Holm",
+              "BH",
+              "NONE_DESCRIPTIVE"
+            ]
+          },
+          "phase": {
+            "type": "string",
+            "enum": [
+              "exploratory",
+              "confirmatory"
+            ]
+          },
+          "alpha": {
+            "anyOf": [
+              {
+                "type": "number",
+                "exclusiveMinimum": 0,
+                "exclusiveMaximum": 1
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "required": [
+          "family_id",
+          "planned_pair_ids",
+          "method_ids",
+          "adjustment",
+          "phase",
+          "alpha"
+        ]
+      }
+    },
+    "approval_status": {
+      "type": "string",
+      "enum": [
+        "DRAFT",
+        "APPROVED"
+      ]
+    },
+    "approved_by": {
+      "anyOf": [
+        {
+          "type": "string",
+          "minLength": 1
+        },
+        {
+          "type": "null"
+        }
+      ]
+    },
+    "approved_at": {
+      "anyOf": [
+        {
+          "type": "string",
+          "minLength": 1
+        },
+        {
+          "type": "null"
+        }
+      ]
+    }
+  },
+  "required": [
+    "schema_version",
+    "dataset_context",
+    "blocks",
+    "pairs",
+    "families",
+    "approval_status",
+    "approved_by",
+    "approved_at"
+  ],
+  "$schema": "https://json-schema.org/draft/2020-12/schema"
+}

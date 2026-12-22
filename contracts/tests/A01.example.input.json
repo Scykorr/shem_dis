@@ -1,5 +1,5 @@
 {
-  "schema_version": "5.0-reg.1",
+  "schema_version": "5.1-reg.1",
   "agent_id": "A01",
   "run_id": "demo-run",
   "task_id": "demo-task",
@@ -36,7 +36,24 @@
       "partition": "exploratory",
       "limitations": [
         "синтетические данные"
-      ]
+      ],
+      "measurement": {
+        "variable_id": "demo:var1",
+        "block_id": "demo",
+        "period_kind": "annual",
+        "reference_start": "2024-01-01",
+        "reference_end": "2024-12-31",
+        "field_start": null,
+        "field_end": null,
+        "comparison_basis": null,
+        "scale": "level",
+        "denominator": null,
+        "source_version": "synthetic-v1",
+        "lineage_id": "demo:line1",
+        "n_base": null,
+        "n_analyzed": null,
+        "value_status": "OBSERVED"
+      }
     }
   ],
   "calculations": [],
@@ -49,5 +66,24 @@
   },
   "approved_source_ids": [
     "S-demo-1"
-  ]
+  ],
+  "dataset_context": {
+    "dataset_id": "synthetic-demo",
+    "dataset_hash": "synthetic-demo-hash",
+    "source_variant": "A",
+    "media_availability": "ABSENT",
+    "ant_availability": "NOT_AVAILABLE",
+    "stage": "INTRA_BLOCK",
+    "block_ids": [
+      "demo"
+    ],
+    "packet_id": "demo-packet",
+    "manifest_hash": "demo-manifest-hash",
+    "allowed_variable_ids": [
+      "demo:var1"
+    ],
+    "allowed_pair_ids": [],
+    "allowed_family_ids": [],
+    "holdout_authorized": false
+  }
 }

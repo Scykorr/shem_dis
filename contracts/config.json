@@ -1,6 +1,6 @@
 {
-  "version": "5.0-reg.1",
-  "schema_version": "5.0-reg.1",
+  "version": "5.1-reg.1",
+  "schema_version": "5.1-reg.1",
   "language": "ru",
   "status": "draft_for_pilot",
   "defaults": {
@@ -31,7 +31,21 @@
       "expert_count",
       "primary_contrast",
       "seed_if_supported"
-    ]
+    ],
+    "N_scope": "task_total_not_per_packet",
+    "K_scope": "task_total",
+    "data_context_required": true,
+    "source_variants": [
+      "A",
+      "B",
+      "V"
+    ],
+    "holdout_default": "none_until_explicit_approval",
+    "confirmatory_adjustment_default": "Holm",
+    "exploratory_adjustment": "BH_if_justified",
+    "ordinary_ols_gate": "joint_n > predictor_count+1 AND full_rank AND approved_assumptions",
+    "source_absence_behavior": "SKIPPED_NOT_APPLICABLE (workflow, not model status)",
+    "intra_then_inter": true
   },
   "profiles": {
     "full": {
@@ -44,7 +58,8 @@
       "include_role_prompt": true,
       "schema": "same_contract_only_reachable_defs",
       "note": "No semantic requirements removed; smaller context and optional nonessential examples absent. If token limit remains insufficient, split authorised input or stop."
-    }
+    },
+    "vologda_data_profile": "profiles/vologda/profile.json"
   },
   "roles": [
     {
@@ -55,7 +70,11 @@
       ],
       "kinds": [
         "indicator_dictionary",
-        "data_profile"
+        "data_profile",
+        "block_manifest",
+        "pair_manifest",
+        "source_registry",
+        "method_catalog"
       ]
     },
     {
@@ -66,7 +85,11 @@
       ],
       "kinds": [
         "survey_dictionary",
-        "data_profile"
+        "data_profile",
+        "block_manifest",
+        "pair_manifest",
+        "source_registry",
+        "method_catalog"
       ]
     },
     {
@@ -77,7 +100,11 @@
       ],
       "kinds": [
         "codebook",
-        "media_profile"
+        "media_profile",
+        "block_manifest",
+        "pair_manifest",
+        "source_registry",
+        "method_catalog"
       ]
     },
     {
@@ -88,7 +115,11 @@
       ],
       "kinds": [
         "literature_catalog",
-        "ant_context"
+        "ant_context",
+        "block_manifest",
+        "pair_manifest",
+        "source_registry",
+        "method_catalog"
       ]
     },
     {
@@ -103,7 +134,11 @@
         "propositions",
         "hypotheses",
         "critiques",
-        "verification"
+        "verification",
+        "block_manifest",
+        "pair_manifest",
+        "source_registry",
+        "method_catalog"
       ]
     },
     {
@@ -114,7 +149,11 @@
       ],
       "kinds": [
         "hypotheses",
-        "revision_responses"
+        "revision_responses",
+        "block_manifest",
+        "pair_manifest",
+        "source_registry",
+        "method_catalog"
       ]
     },
     {
@@ -130,7 +169,11 @@
         "critiques",
         "revision_responses",
         "data_profile",
-        "candidate_plan"
+        "candidate_plan",
+        "block_manifest",
+        "pair_manifest",
+        "source_registry",
+        "method_catalog"
       ]
     },
     {
@@ -148,7 +191,11 @@
         "claims",
         "report_draft",
         "figure_render_manifest",
-        "revision_responses"
+        "revision_responses",
+        "block_manifest",
+        "pair_manifest",
+        "source_registry",
+        "method_catalog"
       ]
     },
     {
@@ -163,7 +210,11 @@
         "hypotheses",
         "test_results",
         "verification",
-        "approved_assessment"
+        "approved_assessment",
+        "block_manifest",
+        "pair_manifest",
+        "source_registry",
+        "method_catalog"
       ]
     },
     {
@@ -176,7 +227,11 @@
         "approved_claims",
         "approved_brief",
         "visualization_data",
-        "approved_image_assets"
+        "approved_image_assets",
+        "block_manifest",
+        "pair_manifest",
+        "source_registry",
+        "method_catalog"
       ]
     },
     {
@@ -204,7 +259,11 @@
         "task_manifest",
         "human_decisions",
         "budget_status",
-        "blocking_findings"
+        "blocking_findings",
+        "block_manifest",
+        "pair_manifest",
+        "source_registry",
+        "method_catalog"
       ]
     }
   ],

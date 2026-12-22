@@ -1,5 +1,5 @@
 {
-  "schema_version": "5.0-reg.1",
+  "schema_version": "5.1-reg.1",
   "agent_id": "A01",
   "run_id": "demo-run",
   "task_id": "demo-task",
