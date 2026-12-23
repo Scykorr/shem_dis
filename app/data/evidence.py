@@ -7,6 +7,30 @@ from app.db import Database
 from app.ids import new_id
 
 TEXT_KEYS = ("text", "title", "headline", "summary", "excerpt", "indicator_name", "name")
+INDICATOR_KEYS = ("indicator_name", "indicator", "metric", "indicator_code", "name")
+
+
+def format_tabular_excerpt(payload: dict[str, Any], value: Any) -> str | int | float:
+    """Label a numeric table cell so two series cannot be confused in agent packets."""
+    indicator = None
+    for key in INDICATOR_KEYS:
+        item = payload.get(key)
+        if isinstance(item, str) and item.strip():
+            indicator = item.strip()
+            break
+        if isinstance(item, (int, float)) and not isinstance(item, bool):
+            indicator = str(item)
+            break
+    unit = payload.get("unit")
+    unit_text = str(unit).strip() if unit not in (None, "") else ""
+    value_text = str(value).strip()
+    if indicator and unit_text:
+        return f"{indicator}: {value_text} {unit_text}"
+    if indicator:
+        return f"{indicator}: {value_text}"
+    if unit_text:
+        return f"{value_text} {unit_text}"
+    return value if isinstance(value, (int, float)) and not isinstance(value, bool) else value_text
 
 
 def normalize_excerpt(value: Any) -> str | int | float | None:
@@ -65,7 +89,7 @@ class EvidenceStore:
                             payload, ensure_ascii=False
                         )
                     else:
-                        excerpt = value
+                        excerpt = format_tabular_excerpt(payload, value)
                     period = str(
                         payload.get("period")
                         or payload.get("period_start")

@@ -77,11 +77,12 @@ class Orchestrator:
             "max_output_tokens": 8192 if provider_mode == "LOCAL" else 2000,
             "context_limit": 24576 if provider_mode == "LOCAL" else 8192,
         }
+        default_limit = 1_000_000 if provider_mode == "LOCAL" else 200_000
         budget = budget or {
-            "output_tokens_limit": 200000,
+            "output_tokens_limit": default_limit,
             "output_tokens_used": 0,
             "input_tokens_used": 0,
-            "remaining_tokens": 200000,
+            "remaining_tokens": default_limit,
             "cost_limit": None,
             "cost_used": None,
             "cost_status": "не определена",
@@ -298,46 +299,42 @@ class Orchestrator:
             )
         budget = run["budget"]
         profile = self._profile(run)
-        if agent_id == "A03" and (envelope.get("evidence") or []):
-            parsed, response = self._execute_a03_batches(
-                run=run,
-                project=project,
-                envelope=envelope,
-                profile=profile,
-                budget=budget,
-                task_id=task_id,
-                input_hash=input_hash,
-                mock_script=mock_script,
-                allow_external=allow_external,
-                classification=classification,
-                transfer_confirmed=transfer_confirmed,
-            )
-            last_error = None
-        else:
-            parsed, response, last_error = self._generate_with_retries(
-                run=run,
-                project=project,
-                envelope=envelope,
-                profile=profile,
-                budget=budget,
-                task_id=task_id,
-                input_hash=input_hash,
-                mock_script=mock_script,
-                allow_external=allow_external,
-                classification=classification,
-                transfer_confirmed=transfer_confirmed,
-            )
-        run["budget"] = budget
-        if budget.get("output_tokens_limit") is not None:
-            budget["remaining_tokens"] = max(0, budget["output_tokens_limit"] - (budget.get("output_tokens_used") or 0))
-        self._save_run(run)
-        if last_error or parsed is None:
-            with self.db.transaction() as conn:
-                conn.execute(
-                    "UPDATE tasks SET status='FAILED', error=?, updated_at=? WHERE task_id=?",
-                    (last_error, utcnow(), task_id),
+        try:
+            if agent_id == "A03" and (envelope.get("evidence") or []):
+                parsed, response = self._execute_a03_batches(
+                    run=run,
+                    project=project,
+                    envelope=envelope,
+                    profile=profile,
+                    budget=budget,
+                    task_id=task_id,
+                    input_hash=input_hash,
+                    mock_script=mock_script,
+                    allow_external=allow_external,
+                    classification=classification,
+                    transfer_confirmed=transfer_confirmed,
                 )
-            self.audit.record(actor=agent_id, action="task.failed", object_id=task_id, run_id=run_id, details={"agent_id": agent_id, "error": last_error})
+                last_error = None
+            else:
+                parsed, response, last_error = self._generate_with_retries(
+                    run=run,
+                    project=project,
+                    envelope=envelope,
+                    profile=profile,
+                    budget=budget,
+                    task_id=task_id,
+                    input_hash=input_hash,
+                    mock_script=mock_script,
+                    allow_external=allow_external,
+                    classification=classification,
+                    transfer_confirmed=transfer_confirmed,
+                )
+        except Exception as exc:
+            self._fail_task(run, budget, task_id, agent_id, str(exc))
+            raise
+        self._persist_budget(run, budget)
+        if last_error or parsed is None:
+            self._fail_task(run, budget, task_id, agent_id, last_error or "пустой ответ")
             raise ApplicationValidationError(last_error or "пустой ответ", "TASK_FAILED")
         output_hash = sha256_json(parsed)
         with self.db.transaction() as conn:
@@ -356,6 +353,27 @@ class Orchestrator:
         self._fulfill_calculation_requests(run, parsed)
         self.audit.record(actor=agent_id, action="task.succeeded", object_id=task_id, run_id=run_id, new_hash=output_hash, details={"agent_id": agent_id, "test_marker": bool(response and response.test_marker)})
         return {"task_id": task_id, "output": parsed, "reused": False, "input": envelope}
+
+    def _persist_budget(self, run: dict[str, Any], budget: dict[str, Any]) -> None:
+        run["budget"] = budget
+        if budget.get("output_tokens_limit") is not None:
+            budget["remaining_tokens"] = max(0, budget["output_tokens_limit"] - (budget.get("output_tokens_used") or 0))
+        self._save_run(run)
+
+    def _fail_task(self, run: dict[str, Any], budget: dict[str, Any], task_id: str, agent_id: str, error: str) -> None:
+        self._persist_budget(run, budget)
+        with self.db.transaction() as conn:
+            conn.execute(
+                "UPDATE tasks SET status='FAILED', error=?, updated_at=? WHERE task_id=?",
+                (error, utcnow(), task_id),
+            )
+        self.audit.record(
+            actor=agent_id,
+            action="task.failed",
+            object_id=task_id,
+            run_id=run["run_id"],
+            details={"agent_id": agent_id, "error": error},
+        )
 
     def _generate_with_retries(
         self,
@@ -507,12 +525,20 @@ class Orchestrator:
                 payload = row.get("payload") or {}
                 if payload.get("value") is None:
                     continue
+                partition = row.get("partition") or payload.get("partition") or "exploratory"
                 records.append(
                     {
                         "value": payload.get("value"),
+                        "period": payload.get("period") or payload.get("period_start"),
                         "period_start": payload.get("period_start") or payload.get("period"),
                         "indicator_code": payload.get("indicator_code"),
+                        "indicator_name": payload.get("indicator_name"),
+                        "indicator": payload.get("indicator"),
+                        "metric": payload.get("metric"),
+                        "dataset_id": ds["dataset_id"],
+                        "unit": payload.get("unit"),
                         "region": payload.get("region"),
+                        "partition": partition,
                     }
                 )
         if not records:
@@ -522,16 +548,23 @@ class Orchestrator:
             method = req.get("method_id")
             if method not in {"descriptive", "dynamics", "align_series", "pearson", "spearman", "lag_align", "sensitivity", "time_series_diagnostics"}:
                 continue
+            partition_used = req.get("partition") or "exploratory"
+            if partition_used == "holdout":
+                part_frame = frame[frame["partition"] == "holdout"]
+            else:
+                part_frame = frame[frame["partition"] != "holdout"]
+            if part_frame.empty:
+                continue
             try:
                 self.stats.run(
                     project_id=run["project_id"],
                     run_id=run["run_id"],
                     method_id=method,
-                    frame=frame,
+                    frame=part_frame,
                     params=req.get("params") or {"column": "value", "time": "period_start"},
                     filters=req.get("filters") or {},
                     dataset_hash=run.get("data_hash") or "pending",
-                    partition_used=req.get("partition") or "exploratory",
+                    partition_used=partition_used,
                 )
             except Exception:
                 continue

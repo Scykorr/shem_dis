@@ -217,9 +217,97 @@ class StatsEngine:
         status = "SUCCEEDED" if len(aligned) else "BLOCKED"
         return result, int(len(aligned)), warnings, status
 
-    def _corr(self, data: pd.DataFrame, params: dict[str, Any], method: str):
+    def _pair_columns(self, data: pd.DataFrame, params: dict[str, Any]) -> tuple[pd.DataFrame, str, str]:
         xcol = params.get("x", "value")
         ycol = params.get("y", "value_b")
+        if xcol in data.columns and ycol in data.columns:
+            return data, xcol, ycol
+        paired = self._pivot_long_pair(data, params)
+        return paired, "value_a", "value_b"
+
+    def _series_label_columns(self, data: pd.DataFrame) -> list[str]:
+        return [
+            col
+            for col in ("indicator_code", "indicator_name", "indicator", "metric", "variable", "dataset_id")
+            if col in data.columns
+        ]
+
+    def _match_series(self, data: pd.DataFrame, label: str) -> pd.DataFrame:
+        mask = pd.Series(False, index=data.index)
+        for col in self._series_label_columns(data):
+            mask = mask | (data[col].astype(str) == str(label))
+        return data[mask]
+
+    def _distinct_series(self, data: pd.DataFrame) -> list[str]:
+        labels: list[str] = []
+        for col in ("indicator_code", "indicator_name", "indicator", "metric", "variable", "dataset_id"):
+            if col not in data.columns:
+                continue
+            values = [str(v) for v in data[col].dropna().unique() if str(v) not in {"", "None", "nan"}]
+            if len(values) >= 2:
+                return values
+            if len(values) == 1 and values[0] not in labels:
+                labels.append(values[0])
+        return labels
+
+    def _time_column(self, data: pd.DataFrame, params: dict[str, Any]) -> str:
+        for col in (params.get("time"), "period", "period_start", "date"):
+            if col and col in data.columns:
+                return col
+        raise ValueError("Нет столбца периода для сопоставления двух рядов")
+
+    def _pivot_long_pair(self, data: pd.DataFrame, params: dict[str, Any]) -> pd.DataFrame:
+        if "value" not in data.columns:
+            raise ValueError("Нет столбца value для длинного формата")
+        requested = None
+        for left_key, right_key in (
+            ("indicator_a", "indicator_b"),
+            ("variable_a", "variable_b"),
+            ("series_a", "series_b"),
+        ):
+            if params.get(left_key) not in (None, "") and params.get(right_key) not in (None, ""):
+                requested = (str(params[left_key]), str(params[right_key]))
+                break
+        if requested is None:
+            labels = self._distinct_series(data)
+            if len(labels) != 2:
+                raise ValueError(
+                    "Для корреляции нужны два ряда: укажите indicator_a/indicator_b "
+                    "или передайте ровно два показателя в разрешённой выборке"
+                )
+            requested = (labels[0], labels[1])
+        left = self._match_series(data, requested[0])
+        right = self._match_series(data, requested[1])
+        if left.empty or right.empty:
+            raise ValueError(
+                f"Не найдены оба ряда для корреляции: {requested[0]} и {requested[1]}"
+            )
+        time_col = self._time_column(data, params)
+        left_s = (
+            left[[time_col, "value"]]
+            .assign(value=pd.to_numeric(left["value"], errors="coerce"))
+            .dropna()
+            .groupby(time_col, as_index=False)["value"]
+            .mean()
+            .rename(columns={"value": "value_a"})
+        )
+        right_s = (
+            right[[time_col, "value"]]
+            .assign(value=pd.to_numeric(right["value"], errors="coerce"))
+            .dropna()
+            .groupby(time_col, as_index=False)["value"]
+            .mean()
+            .rename(columns={"value": "value_b"})
+        )
+        paired = left_s.merge(right_s, on=time_col, how="inner")
+        if len(paired) < 3:
+            raise ValueError(
+                f"Недостаточно пересекающихся периодов для корреляции: {len(paired)} (нужно не меньше 3)"
+            )
+        return paired
+
+    def _corr(self, data: pd.DataFrame, params: dict[str, Any], method: str):
+        data, xcol, ycol = self._pair_columns(data, params)
         x = self._series(data, xcol)
         y = self._series(data, ycol)
         pair = pd.concat([x, y], axis=1).dropna()
