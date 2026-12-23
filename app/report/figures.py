@@ -15,12 +15,18 @@ def render_figure(spec: dict[str, Any], data: pd.DataFrame, out_dir: Path) -> di
     figure_id = spec["figure_id"]
     png = out_dir / f"{figure_id}.png"
     csv = out_dir / f"{figure_id}.csv"
+    if data is None:
+        data = pd.DataFrame()
     data.to_csv(csv, index=False, encoding="utf-8")
     chart = spec.get("chart_type")
     fig, ax = plt.subplots(figsize=(8, 4.5))
     x = spec.get("x")
     y = spec.get("y")
-    if chart == "line" and x in data.columns and y in data.columns:
+    empty = data is None or data.empty or len(data.columns) == 0
+    if empty:
+        ax.axis("off")
+        ax.text(0.5, 0.5, "Нет данных для отображения таблицы", ha="center", va="center", fontsize=12)
+    elif chart == "line" and x in data.columns and y in data.columns:
         ax.plot(data[x].astype(str), pd.to_numeric(data[y], errors="coerce"), marker="o")
     elif chart == "bar" and x in data.columns and y in data.columns:
         ax.bar(data[x].astype(str), pd.to_numeric(data[y], errors="coerce"))
@@ -34,7 +40,8 @@ def render_figure(spec: dict[str, Any], data: pd.DataFrame, out_dir: Path) -> di
         ax.text(0.05, 0.4, style + f"; flags={flags}", fontsize=10)
     else:
         ax.axis("off")
-        ax.table(cellText=data.head(12).astype(str).values, colLabels=list(data.columns), loc="center")
+        table = data.head(12).astype(str)
+        ax.table(cellText=table.values, colLabels=list(table.columns), loc="center")
     units = ", ".join(spec.get("units") or [])
     ax.set_title(spec.get("title") or figure_id)
     if chart in {"line", "bar", "scatter"}:

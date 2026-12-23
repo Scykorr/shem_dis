@@ -86,6 +86,21 @@ def _bare_evidence_ids(value: str, allowed: set[str]) -> list[str] | None:
     return None
 
 
+def pin_envelope_ids(envelope: dict[str, Any], parsed: dict[str, Any]) -> list[str]:
+    """Echo fields are owned by the orchestrator; substantive output checks stay strict."""
+    notes = []
+    if not isinstance(parsed, dict):
+        return notes
+    for field in ("schema_version", "agent_id", "run_id", "task_id"):
+        expected = envelope.get(field)
+        if expected is None:
+            continue
+        if parsed.get(field) != expected:
+            notes.append(f"{field}: {parsed.get(field)!r} -> {expected!r}")
+            parsed[field] = expected
+    return notes
+
+
 def normalize_agent_output(envelope: dict[str, Any], parsed: dict[str, Any]) -> dict[str, Any]:
     if parsed.get("status") == "BLOCKED" and isinstance(parsed.get("output"), dict) and parsed.get("output"):
         parsed["status"] = "PARTIAL"

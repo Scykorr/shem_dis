@@ -7,7 +7,12 @@ import pandas as pd
 
 from app.agents.contracts import ContractLibrary
 from app.agents.registry import HypothesisRegistry
-from app.agents.validator import ApplicationValidationError, validate_input_access, validate_output_application
+from app.agents.validator import (
+    ApplicationValidationError,
+    pin_envelope_ids,
+    validate_input_access,
+    validate_output_application,
+)
 from app.audit.log import AuditLog
 from app.data.evidence import EvidenceStore
 from app.db import Database
@@ -394,6 +399,7 @@ class Orchestrator:
                     mock_script=mock_script,
                     retry_feedback=retry_feedback,
                 )
+                pin_envelope_ids(envelope, parsed)
                 validate_output_application(self.library, envelope, parsed)
                 last_error = None
                 with self.db.transaction() as conn:
@@ -480,6 +486,7 @@ class Orchestrator:
                     continue
                 raise
         merged = merge_a03_outputs(parts, envelope)
+        pin_envelope_ids(envelope, merged)
         self.library.validate("A03", "output", merged)
         validate_output_application(self.library, envelope, merged)
         return merged, last_response
