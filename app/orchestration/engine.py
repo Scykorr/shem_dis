@@ -415,13 +415,12 @@ class Orchestrator:
                 break
             except (ProviderError, ApplicationValidationError, Exception) as exc:
                 last_error = str(exc)
-                from app.providers.gateway import calc_id_note
+                from app.providers.gateway import calc_id_note, claim_id_note, evidence_id_note
 
                 retry_feedback = (
-                    f"{last_error}. {calc_id_note(envelope)} "
-                    "В evidence_ids пиши только голые ID без скобок и пояснений. "
-                    "Идентификаторы расчётов не помещай в evidence_ids. "
-                    "status BLOCKED используй только с output: null; замечания severity BLOCK возвращай при status PARTIAL."
+                    f"{last_error}. {calc_id_note(envelope)} {evidence_id_note(envelope)} "
+                    + (claim_id_note(envelope) + " " if envelope.get("agent_id") == "A10" else "")
+                    + "status BLOCKED используй только с output: null; замечания severity BLOCK возвращай при status PARTIAL."
                 )
                 retryable = isinstance(exc, ApplicationValidationError) or (
                     isinstance(exc, ProviderError) and exc.retryable

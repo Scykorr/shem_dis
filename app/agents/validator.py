@@ -163,6 +163,40 @@ def _walk_refs(node: Any, found: dict[str, set[str]]) -> None:
             _walk_refs(item, found)
 
 
+def _claim_ids_from_envelope(envelope: dict[str, Any]) -> set[str]:
+    found: set[str] = set()
+
+    def walk(node: Any) -> None:
+        if isinstance(node, dict):
+            claim_id = node.get("claim_id")
+            if isinstance(claim_id, str) and claim_id:
+                found.add(claim_id)
+            for value in node.values():
+                walk(value)
+        elif isinstance(node, list):
+            for item in node:
+                walk(item)
+
+    walk(envelope.get("artifacts") or [])
+    return found
+
+
+def _collect_claim_refs(node: Any) -> set[str]:
+    found: set[str] = set()
+    if isinstance(node, dict):
+        for key, value in node.items():
+            if key in {"claim_id", "from_claim_id", "to_claim_id"} and isinstance(value, str) and value:
+                found.add(value)
+            elif key == "claim_ids" and isinstance(value, list):
+                found.update(str(item) for item in value if item)
+            else:
+                found.update(_collect_claim_refs(value))
+    elif isinstance(node, list):
+        for item in node:
+            found.update(_collect_claim_refs(item))
+    return found
+
+
 def validate_input_access(envelope: dict[str, Any], run_phase: str) -> None:
     agent_id = envelope["agent_id"]
     phase = envelope["phase"]
@@ -218,8 +252,18 @@ def validate_output_application(
     unknown_c = found["calc"] - ids["calc_ids"]
     unknown_s = found["source"] - ids["source_ids"]
     if unknown_e:
+        sample = sorted(ids["evidence_ids"])[:20]
+        artifacts = sorted(ids["artifact_ids"])[:20]
         raise ApplicationValidationError(
-            "Неизвестные evidence_id: " + ", ".join(sorted(unknown_e)), "EVIDENCE"
+            "Неизвестные evidence_id: "
+            + ", ".join(sorted(unknown_e))
+            + ". В evidence_ids указывай только точные ID, без прозы и без CALC-идентификаторов. "
+            + "Доступные evidence_id: "
+            + (", ".join(sample) if sample else "[]")
+            + ". Доступные artifact_id: "
+            + (", ".join(artifacts) if artifacts else "[]")
+            + ".",
+            "EVIDENCE",
         )
     if unknown_c:
         allowed = sorted(ids["calc_ids"])
@@ -236,6 +280,21 @@ def validate_output_application(
         raise ApplicationValidationError(
             "Неизвестные source_id: " + ", ".join(sorted(unknown_s)), "SOURCE"
         )
+
+    if agent_id == "A10":
+        allowed_claims = _claim_ids_from_envelope(envelope_in)
+        found_claims = _collect_claim_refs(envelope_out.get("output"))
+        unknown_claims = found_claims - allowed_claims
+        if unknown_claims:
+            sample = sorted(allowed_claims)[:20]
+            raise ApplicationValidationError(
+                "Неизвестные claim_id: "
+                + ", ".join(sorted(unknown_claims))
+                + ". В claim_id и claim_ids указывай только точные ID из available_claim_ids: "
+                + (", ".join(sample) if sample else "[]")
+                + ". Не подставляй CALC-, E- или ART- идентификаторы.",
+                "CLAIM",
+            )
 
     output = envelope_out.get("output") or {}
     if agent_id == "A05":

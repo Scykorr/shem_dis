@@ -56,6 +56,34 @@ def calc_id_note(envelope: dict[str, Any]) -> str:
     )
 
 
+def evidence_id_note(envelope: dict[str, Any]) -> str:
+    from app.agents.validator import collect_ids
+
+    ids = collect_ids(envelope)
+    sample = sorted(ids["evidence_ids"])[:20]
+    artifacts = sorted(ids["artifact_ids"])[:20]
+    return (
+        "available_evidence_ids (sample): "
+        + (dumps_prompt_json(sample) if sample else "[]")
+        + ". available_artifact_ids: "
+        + (dumps_prompt_json(artifacts) if artifacts else "[]")
+        + ". В evidence_ids, evidence_for и evidence_against указывай только точные ID из пакета или артефактов, "
+        "никогда прозаическое описание и никогда CALC-идентификатор."
+    )
+
+
+def claim_id_note(envelope: dict[str, Any]) -> str:
+    from app.agents.validator import _claim_ids_from_envelope
+
+    claims = sorted(_claim_ids_from_envelope(envelope))
+    return (
+        "available_claim_ids: "
+        + (dumps_prompt_json(claims) if claims else "[]")
+        + ". В claim_id и claim_ids указывай только точные ID из available_claim_ids. "
+        "Не подставляй туда CALC-, E- или ART- идентификаторы."
+    )
+
+
 def build_prompt_messages(
     library: ContractLibrary,
     envelope: dict[str, Any],
@@ -67,7 +95,9 @@ def build_prompt_messages(
         compiled["system_instruction"]
         + "\n"
         + calc_id_note(envelope)
-        + "\nВ evidence_ids и evidence_id указывай только голый идентификатор, например E-02fc3c1bb2a1, без скобок и пояснений."
+        + "\n"
+        + evidence_id_note(envelope)
+        + ("\n" + claim_id_note(envelope) if envelope.get("agent_id") == "A10" else "")
         + "\nstatus BLOCKED допустим только вместе с output: null, если выполнить роль нельзя. Если возвращаешь critiques или verification с severity BLOCK, ставь status PARTIAL или OK и сохраняй output."
     )
     if retry_feedback:
