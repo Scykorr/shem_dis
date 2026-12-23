@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import re
 from typing import Any
 
 from app.agents.contracts import ContractError, ContractLibrary
@@ -13,8 +14,48 @@ class ApplicationValidationError(ValueError):
         self.code = code
 
 
+EVIDENCE_TOKEN = re.compile(r"E-[0-9a-f]{12}")
+
+
+def _holdout_allowed(envelope: dict[str, Any]) -> bool:
+    phase = envelope.get("phase") or ""
+    ctx = envelope.get("dataset_context") or {}
+    return bool(ctx.get("holdout_authorized")) or can_open_holdout(phase)
+
+
+def _artifact_evidence_ids(node: Any, holdout_ok: bool, found: set[str], holdout_ids: set[str]) -> None:
+    if isinstance(node, dict):
+        partition = node.get("partition")
+        ids: list[str] = []
+        for key in ("evidence_id", "evidence_ids", "evidence_for", "evidence_against"):
+            value = node.get(key)
+            if isinstance(value, str):
+                ids.append(value)
+            elif isinstance(value, list):
+                ids.extend(str(item) for item in value)
+        for evidence_id in ids:
+            if partition == "holdout" and not holdout_ok:
+                holdout_ids.add(evidence_id)
+            elif evidence_id not in holdout_ids:
+                found.add(evidence_id)
+        for value in node.values():
+            _artifact_evidence_ids(value, holdout_ok, found, holdout_ids)
+    elif isinstance(node, list):
+        for item in node:
+            _artifact_evidence_ids(item, holdout_ok, found, holdout_ids)
+
+
 def collect_ids(envelope: dict[str, Any]) -> dict[str, set[str]]:
-    evidence_ids = {item["evidence_id"] for item in envelope.get("evidence") or []}
+    holdout_ok = _holdout_allowed(envelope)
+    evidence_ids = set()
+    holdout_ids = set()
+    for item in envelope.get("evidence") or []:
+        if item.get("partition") == "holdout" and not holdout_ok:
+            holdout_ids.add(item["evidence_id"])
+            continue
+        evidence_ids.add(item["evidence_id"])
+    _artifact_evidence_ids(envelope.get("artifacts") or [], holdout_ok, evidence_ids, holdout_ids)
+    evidence_ids -= holdout_ids
     source_ids = set(envelope.get("approved_source_ids") or [])
     source_ids.update(item["source_id"] for item in envelope.get("evidence") or [])
     calc_ids = {item["calc_id"] for item in envelope.get("calculations") or []}
@@ -27,6 +68,59 @@ def collect_ids(envelope: dict[str, Any]) -> dict[str, set[str]]:
         "reserved_ids": reserved,
         "artifact_ids": artifact_ids,
     }
+
+
+def _bare_evidence_ids(value: str, allowed: set[str]) -> list[str] | None:
+    if value in allowed:
+        return [value]
+    tokens = []
+    for token in EVIDENCE_TOKEN.findall(value):
+        if token in allowed and token not in tokens:
+            tokens.append(token)
+    if tokens and all(token in allowed for token in tokens):
+        # Reject the string if it also contains an evidence-like token that is not allowed.
+        unknown = [token for token in EVIDENCE_TOKEN.findall(value) if token not in allowed]
+        if unknown:
+            return None
+        return tokens
+    return None
+
+
+def normalize_agent_output(envelope: dict[str, Any], parsed: dict[str, Any]) -> dict[str, Any]:
+    if parsed.get("status") == "BLOCKED" and isinstance(parsed.get("output"), dict) and parsed.get("output"):
+        parsed["status"] = "PARTIAL"
+    allowed = collect_ids(envelope)["evidence_ids"]
+
+    def rewrite(node: Any) -> None:
+        if isinstance(node, dict):
+            for key, value in list(node.items()):
+                if key in {"evidence_id"} and isinstance(value, str):
+                    bare = _bare_evidence_ids(value, allowed)
+                    if bare:
+                        node[key] = bare[0]
+                elif key in {"evidence_ids", "evidence_for", "evidence_against"} and isinstance(value, list):
+                    rewritten: list[str] = []
+                    for item in value:
+                        if not isinstance(item, str):
+                            rewritten.append(item)
+                            continue
+                        bare = _bare_evidence_ids(item, allowed)
+                        if bare is None:
+                            rewritten.append(item)
+                        else:
+                            for evidence_id in bare:
+                                if evidence_id not in rewritten:
+                                    rewritten.append(evidence_id)
+                    node[key] = rewritten
+                else:
+                    rewrite(value)
+        elif isinstance(node, list):
+            for item in node:
+                rewrite(item)
+
+    if isinstance(parsed.get("output"), (dict, list)):
+        rewrite(parsed["output"])
+    return parsed
 
 
 def _walk_refs(node: Any, found: dict[str, set[str]]) -> None:
@@ -87,6 +181,7 @@ def validate_output_application(
     envelope_out: dict[str, Any],
 ) -> None:
     agent_id = envelope_in["agent_id"]
+    normalize_agent_output(envelope_in, envelope_out)
     try:
         library.validate(agent_id, "output", envelope_out)
     except ContractError as exc:

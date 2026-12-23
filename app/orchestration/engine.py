@@ -413,7 +413,9 @@ class Orchestrator:
                 retry_feedback = (
                     f"{last_error}. Доступные calc_id: {calc_ids if calc_ids else '[] (расчётов пока нет)'}. "
                     "В calc_ids можно указывать только эти ID. Если список пуст, обязательно calc_ids: []. "
-                    "Не подставляй CALC-req-*, H-* и REP-*."
+                    "Не подставляй CALC-req-*, H-* и REP-*. "
+                    "В evidence_ids пиши только голые ID без скобок и пояснений. "
+                    "status BLOCKED используй только с output: null; замечания severity BLOCK возвращай при status PARTIAL."
                 )
                 retryable = isinstance(exc, ApplicationValidationError) or (
                     isinstance(exc, ProviderError) and exc.retryable

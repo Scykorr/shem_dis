@@ -38,7 +38,13 @@ def build_prompt_messages(
     retry_feedback: str | None = None,
 ) -> list[dict[str, str]]:
     compiled = library.compile_prompt(envelope["agent_id"], profile.prompt_profile)
-    system = compiled["system_instruction"] + "\n" + calc_id_note(envelope)
+    system = (
+        compiled["system_instruction"]
+        + "\n"
+        + calc_id_note(envelope)
+        + "\nВ evidence_ids и evidence_id указывай только голый идентификатор, например E-02fc3c1bb2a1, без скобок и пояснений."
+        + "\nstatus BLOCKED допустим только вместе с output: null, если выполнить роль нельзя. Если возвращаешь critiques или verification с severity BLOCK, ставь status PARTIAL или OK и сохраняй output."
+    )
     if retry_feedback:
         system += "\nИсправление предыдущего ответа: " + retry_feedback
     return [
