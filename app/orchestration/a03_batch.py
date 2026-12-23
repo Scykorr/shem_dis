@@ -6,26 +6,36 @@ from typing import Any
 
 from app.agents.contracts import ContractLibrary
 from app.providers.base import ModelProfile
-from app.providers.gateway import dumps_prompt_json
+from app.providers.gateway import build_prompt_messages, dumps_prompt_json
 
-SAFETY_TOKENS = 512
+SAFETY_TOKENS = 768
+MESSAGE_FRAMING_TOKENS = 8
 
 
 def estimate_tokens(text: str) -> int:
-    # Консервативная оценка для смешанного русского текста: не меньше 1 токена на 2 символа.
-    return max(1, (len(text or "") + 1) // 2)
+    """ASCII JSON is denser than Cyrillic; count them separately and add light framing."""
+    text = text or ""
+    ascii_chars = 0
+    other_chars = 0
+    for char in text:
+        if ord(char) < 128:
+            ascii_chars += 1
+        else:
+            other_chars += 1
+    tokens = (ascii_chars / 3.8) + (other_chars / 2.1)
+    return max(1, int(tokens + 0.999) + MESSAGE_FRAMING_TOKENS)
 
 
 def prompt_overhead_tokens(library: ContractLibrary, profile: ModelProfile, envelope: dict[str, Any]) -> int:
-    compiled = library.compile_prompt("A03", profile.prompt_profile)
     shell = deepcopy(envelope)
     shell["evidence"] = []
-    parts = [
-        compiled["system_instruction"],
-        dumps_prompt_json(compiled["response_schema"]),
-        dumps_prompt_json(shell),
-    ]
-    return sum(estimate_tokens(part) for part in parts) + SAFETY_TOKENS
+    messages = build_prompt_messages(library, shell, profile)
+    # Schema travels in response_format when supports_json_schema=True, not as prompt text.
+    total = sum(estimate_tokens(message["content"]) for message in messages)
+    if not profile.supports_json_schema:
+        compiled = library.compile_prompt("A03", profile.prompt_profile)
+        total += estimate_tokens(dumps_prompt_json(compiled["response_schema"]))
+    return total
 
 
 def input_budget(profile: ModelProfile) -> int:

@@ -184,6 +184,42 @@ def _media_envelope(n: int = 40) -> dict:
     }
 
 
+def test_a03_token_budget_packs_many_russian_articles():
+    from app.orchestration.a03_batch import input_budget, plan_a03_batches, prompt_overhead_tokens, split_batch
+
+    envelope = _media_envelope(40)
+    for index, item in enumerate(envelope["evidence"]):
+        item["excerpt_or_value"] = (
+            f"Вологодская публикация {index}: https://example.invalid/news/{index} "
+            + ("региональная повестка и социальный контекст. " * 12)
+        )
+        assert 400 <= len(item["excerpt_or_value"]) <= 900
+    profile = ModelProfile(
+        id="local",
+        mode="LOCAL",
+        provider_kind="ollama",
+        base_url="http://127.0.0.1:11434/v1",
+        model_id="qwen3-14b-q5",
+        max_output_tokens=8192,
+        context_limit=24576,
+        supports_json_schema=True,
+        prompt_profile="full",
+    )
+    library = ContractLibrary()
+    overhead = prompt_overhead_tokens(library, profile, envelope)
+    budget = input_budget(profile)
+    assert overhead < budget
+    assert overhead < 8000
+    batches = plan_a03_batches(envelope, profile, library)
+    assert max(len(batch) for batch in batches) >= 15
+    assert all(len(batch) > 1 for batch in batches)
+    seen = [item["evidence_id"] for batch in batches for item in batch]
+    assert seen == [item["evidence_id"] for item in envelope["evidence"]]
+    halves = split_batch(batches[0])
+    assert len(halves) == 2
+    assert sum(len(part) for part in halves) == len(batches[0])
+
+
 def test_a03_batches_keep_all_articles_and_merge_validates():
     envelope = _media_envelope(40)
     profile = ModelProfile(
