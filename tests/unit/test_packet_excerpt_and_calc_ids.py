@@ -77,8 +77,9 @@ def test_prompt_lists_available_calc_ids_and_rejects_foreign_ids(env, demo_proje
 
     gateway.build_provider = lambda *args, **kwargs: Probe()
     gateway.generate_structured(profile=profile, envelope=packet, budget={})
-    assert "Доступные calc_id: [] (расчётов пока нет)" in captured["system"]
-    assert "CALC-req-" in captured["system"]
+    assert "available_calc_ids: []" in captured["system"]
+    assert "CALC-req-" not in captured["system"]
+    assert "1234567890" not in captured["system"]
 
     bad = {
         "schema_version": "5.1-reg.1",

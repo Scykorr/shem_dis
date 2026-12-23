@@ -222,8 +222,15 @@ def validate_output_application(
             "Неизвестные evidence_id: " + ", ".join(sorted(unknown_e)), "EVIDENCE"
         )
     if unknown_c:
+        allowed = sorted(ids["calc_ids"])
+        allowed_text = ", ".join(allowed) if allowed else "[] (расчётов пока нет; calc_ids должен быть [])"
         raise ApplicationValidationError(
-            "Неизвестные calc_id: " + ", ".join(sorted(unknown_c)), "CALC"
+            "Неизвестные calc_id: "
+            + ", ".join(sorted(unknown_c))
+            + ". Доступные calc_id: "
+            + allowed_text
+            + ". Указывай только эти ID; если расчёта нет, calc_ids: [].",
+            "CALC",
         )
     if unknown_s:
         raise ApplicationValidationError(

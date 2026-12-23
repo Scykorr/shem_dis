@@ -415,12 +415,12 @@ class Orchestrator:
                 break
             except (ProviderError, ApplicationValidationError, Exception) as exc:
                 last_error = str(exc)
-                calc_ids = [item.get("calc_id") for item in envelope.get("calculations") or [] if item.get("calc_id")]
+                from app.providers.gateway import calc_id_note
+
                 retry_feedback = (
-                    f"{last_error}. Доступные calc_id: {calc_ids if calc_ids else '[] (расчётов пока нет)'}. "
-                    "В calc_ids можно указывать только эти ID. Если список пуст, обязательно calc_ids: []. "
-                    "Не подставляй CALC-req-*, H-* и REP-*. "
+                    f"{last_error}. {calc_id_note(envelope)} "
                     "В evidence_ids пиши только голые ID без скобок и пояснений. "
+                    "Идентификаторы расчётов не помещай в evidence_ids. "
                     "status BLOCKED используй только с output: null; замечания severity BLOCK возвращай при status PARTIAL."
                 )
                 retryable = isinstance(exc, ApplicationValidationError) or (

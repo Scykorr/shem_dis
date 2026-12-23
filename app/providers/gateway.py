@@ -21,14 +21,39 @@ def dumps_prompt_json(payload: Any) -> str:
     return json.dumps(payload, ensure_ascii=False, separators=(",", ":"))
 
 
+def available_calc_ids(envelope: dict[str, Any]) -> dict[str, list[str]]:
+    succeeded: list[str] = []
+    other: list[str] = []
+    for item in envelope.get("calculations") or []:
+        calc_id = item.get("calc_id")
+        if not calc_id:
+            continue
+        if item.get("status") == "SUCCEEDED":
+            succeeded.append(calc_id)
+        else:
+            other.append(calc_id)
+    return {"succeeded": succeeded, "other": other}
+
+
 def calc_id_note(envelope: dict[str, Any]) -> str:
-    calc_ids = [item["calc_id"] for item in envelope.get("calculations") or [] if item.get("calc_id")]
-    if not calc_ids:
+    groups = available_calc_ids(envelope)
+    allowed = groups["succeeded"] + groups["other"]
+    if not allowed:
         return (
-            "Доступные calc_id: [] (расчётов пока нет). В calc_ids указывай только []. "
-            "Идентификаторы calculation_requests вида CALC-req-*, гипотез H-* и отчётов REP-* в calc_ids запрещены."
+            "available_calc_ids: [] (расчётов пока нет). "
+            "В calc_ids указывай только []. Если утверждение опирается на evidence_ids без расчёта, calc_ids тоже []. "
+            "Не выдумывай calc_id и не переноси идентификаторы запросов, гипотез или отчётов в calc_ids. "
+            "Идентификаторы расчётов пиши только в calc_ids, никогда в evidence_ids."
         )
-    return "Доступные calc_id: " + dumps_prompt_json(calc_ids) + ". В calc_ids указывай только эти ID."
+    return (
+        "available_calc_ids SUCCEEDED: "
+        + dumps_prompt_json(groups["succeeded"])
+        + "; прочие статусы: "
+        + dumps_prompt_json(groups["other"])
+        + ". Цитируй только точные ID из available_calc_ids. "
+        "Если утверждение опирается на evidence_ids без расчёта, calc_ids: []. "
+        "Не выдумывай calc_id. Идентификаторы расчётов пиши только в calc_ids, никогда в evidence_ids."
+    )
 
 
 def build_prompt_messages(
