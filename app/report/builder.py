@@ -9,8 +9,8 @@ import pandas as pd
 from app.db import Database
 from app.hashing import sha256_json
 from app.ids import utcnow
-from app.report.export import build_zip, export_docx, export_html, export_markdown
-from app.report.figures import render_figure
+from app.report.export import build_zip, export_docx, export_html, export_markdown, media_frequency_markdown
+from app.report.figures import render_figure, render_media_frequency_charts
 from app.report.verify import mark_unapproved, verify_report_against_claims
 
 
@@ -37,6 +37,27 @@ class ReportBuilder:
         item = dict(row)
         item["payload"] = json.loads(item.pop("payload_json"))
         return item
+
+    def latest_media_frequency(self, run_id: str) -> dict[str, Any] | None:
+        rows = self.db.execute(
+            "SELECT * FROM calculations WHERE run_id=? AND method_id='media_frequency' ORDER BY created_at",
+            (run_id,),
+        )
+        chosen = None
+        for row in rows:
+            item = {
+                "calc_id": row["calc_id"],
+                "result": json.loads(row["result_json"]),
+                "method_id": row["method_id"],
+                "n": row["n"],
+                "status": row["status"],
+                "params": json.loads(row["params_json"] or "{}"),
+            }
+            if item["params"].get("stage") == "post_a03":
+                chosen = item
+            elif chosen is None:
+                chosen = item
+        return chosen
 
     def calculations_map(self, project_id: str) -> dict[str, dict[str, Any]]:
         rows = self.db.execute("SELECT * FROM calculations WHERE project_id=?", (project_id,))
@@ -109,12 +130,21 @@ class ReportBuilder:
                 spec["y"] = "text"
             frame = pd.DataFrame(rows)
             rendered.append(render_figure(spec, frame, fig_dir) | spec)
+        media_calc = self.latest_media_frequency(run_id)
+        if media_calc and media_calc.get("status") == "SUCCEEDED":
+            rendered.extend(render_media_frequency_charts(media_calc.get("result") or {}, fig_dir))
         state = report["state"]
         title = draft.get("title") or "Аналитическая справка"
         sections = draft.get("sections") or []
         docx = export_docx(out_dir / "report.docx", title, sections, rendered, state)
         html = export_html(out_dir / "report.html", title, sections, rendered, state)
-        md = export_markdown(out_dir / "report.md", title, sections, state)
+        md = export_markdown(
+            out_dir / "report.md",
+            title,
+            sections,
+            state,
+            extra_lines=media_frequency_markdown(media_calc),
+        )
         claims = self.load_claims(run_id)
         (out_dir / "claims.json").write_text(json.dumps(claims, ensure_ascii=False, indent=2), encoding="utf-8")
         (out_dir / "report.json").write_text(json.dumps(payload, ensure_ascii=False, indent=2), encoding="utf-8")

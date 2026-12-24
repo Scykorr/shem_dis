@@ -317,3 +317,16 @@ def validate_output_application(
                 raise ApplicationValidationError(
                     "Наблюдение без evidence_id/calc_id не допускается", "UNGROUNDED"
                 )
+    if agent_id == "A03":
+        expected = {item.get("evidence_id") for item in envelope_in.get("evidence") or [] if item.get("evidence_id")}
+        coded = {item.get("evidence_id") for item in output.get("coding") or [] if item.get("evidence_id")}
+        missing = sorted(expected - coded)
+        if missing:
+            sample = missing[:20]
+            raise ApplicationValidationError(
+                "A03 должен вернуть coding для каждой публикации пакета. Нет coding для: "
+                + ", ".join(sample)
+                + ("" if len(missing) <= 20 else f" и ещё {len(missing) - 20}")
+                + ". tone только POSITIVE, NEGATIVE, NEUTRAL или AMBIGUOUS.",
+                "CODING",
+            )

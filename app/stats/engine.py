@@ -28,6 +28,7 @@ METHODS = {
     "cluster",
     "multiplicity_adjust",
     "time_series_diagnostics",
+    "media_frequency",
 }
 
 SCRIPT_HASH = sha256_text("mahd.stats.engine.v1")
@@ -91,6 +92,16 @@ class StatsEngine:
                 result, n, warnings, status = self._multiplicity(params)
             elif method_id == "time_series_diagnostics":
                 result, n, warnings, status = self._ts_diag(data, params)
+            elif method_id == "media_frequency":
+                from app.stats.media_frequency import compute_media_frequency
+
+                result, n, warnings, status = compute_media_frequency(
+                    data, params=params, partition_used=partition_used
+                )
+                assumptions = [
+                    "подсчёт публикаций отделён от уникальных сюжетов origin_group",
+                    "тональность учитывается только по явному кодированию, без домысливания",
+                ]
         except Exception as exc:  # явный отказ, без подмены чисел
             status = "FAILED"
             warnings.append(str(exc))

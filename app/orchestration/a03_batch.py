@@ -10,6 +10,8 @@ from app.providers.gateway import build_prompt_messages, dumps_prompt_json
 
 SAFETY_TOKENS = 768
 MESSAGE_FRAMING_TOKENS = 8
+CODING_OUTPUT_TOKENS_PER_ITEM = 160
+OUTPUT_RESERVE_TOKENS = 768
 
 
 def estimate_tokens(text: str) -> int:
@@ -42,6 +44,12 @@ def input_budget(profile: ModelProfile) -> int:
     return max(256, int(profile.context_limit) - int(profile.max_output_tokens) - SAFETY_TOKENS)
 
 
+def output_item_budget(profile: ModelProfile) -> int:
+    """Keep full-batch coding JSON inside max_output_tokens without dropping articles."""
+    usable = max(1, int(profile.max_output_tokens) - OUTPUT_RESERVE_TOKENS)
+    return max(1, usable // CODING_OUTPUT_TOKENS_PER_ITEM)
+
+
 def plan_a03_batches(
     envelope: dict[str, Any],
     profile: ModelProfile,
@@ -52,12 +60,14 @@ def plan_a03_batches(
         return [evidence]
     overhead = prompt_overhead_tokens(library, profile, envelope)
     budget = input_budget(profile)
+    max_items = output_item_budget(profile)
     batches: list[list[dict[str, Any]]] = []
     current: list[dict[str, Any]] = []
     current_tokens = overhead
     for item in evidence:
         item_tokens = estimate_tokens(dumps_prompt_json(item))
-        if current and current_tokens + item_tokens > budget:
+        overflow = current and (current_tokens + item_tokens > budget or len(current) >= max_items)
+        if overflow:
             batches.append(current)
             current = [item]
             current_tokens = overhead + item_tokens

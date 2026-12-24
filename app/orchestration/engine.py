@@ -277,6 +277,9 @@ class Orchestrator:
         reserved = [new_id(prefix) for _ in range(12)]
         if agent_id == "A05" and phase == "CRITIQUE":
             reserved = [h["hypothesis_id"] for h in self.registry.list_latest(run_id)] + reserved
+        if agent_id == "A03":
+            self._register_media_frequency(run, stage="pre_a03")
+            run = self.get_run(run_id)
         envelope = self.packets.build(
             project=project,
             run=run,
@@ -351,6 +354,9 @@ class Orchestrator:
             )
         self._ingest_output(run, agent_id, parsed)
         self._fulfill_calculation_requests(run, parsed)
+        if agent_id == "A03":
+            coding = ((parsed.get("output") or {}).get("coding") or [])
+            self._register_media_frequency(run, stage="post_a03", coding=coding)
         self.audit.record(actor=agent_id, action="task.succeeded", object_id=task_id, run_id=run_id, new_hash=output_hash, details={"agent_id": agent_id, "test_marker": bool(response and response.test_marker)})
         return {"task_id": task_id, "output": parsed, "reused": False, "input": envelope}
 
@@ -508,6 +514,71 @@ class Orchestrator:
         validate_output_application(self.library, envelope, merged)
         return merged, last_response
 
+    def _media_frequency_frame(self, project_id: str, *, include_holdout: bool = False) -> pd.DataFrame:
+        rows = self.db.execute(
+            """
+            SELECT e.evidence_id, e.origin_group, e.period, e.partition, e.locator, e.dataset_id,
+                   dr.payload_json
+            FROM evidence e
+            LEFT JOIN dataset_rows dr
+              ON dr.dataset_id = e.dataset_id
+             AND json_extract(dr.payload_json, '$._locator') = e.locator
+            WHERE e.project_id = ? AND e.kind = 'media'
+            """,
+            (project_id,),
+        )
+        records = []
+        for row in rows:
+            if not include_holdout and row["partition"] == "holdout":
+                continue
+            payload = json.loads(row["payload_json"]) if row["payload_json"] else {}
+            records.append(
+                {
+                    "evidence_id": row["evidence_id"],
+                    "origin_group": payload.get("origin_group") or row["origin_group"],
+                    "period": payload.get("period") or payload.get("date") or row["period"],
+                    "date": payload.get("date") or row["period"],
+                    "partition": row["partition"] or "exploratory",
+                    "rubric": payload.get("rubric") or "Не указана",
+                    "theme": payload.get("theme"),
+                    "tone": None,
+                    "media_source": payload.get("media_source") or payload.get("channel"),
+                    "channel": payload.get("channel"),
+                    "source_tonality": payload.get("source_tonality"),
+                    "locator": row["locator"],
+                }
+            )
+        return pd.DataFrame(records)
+
+    def _register_media_frequency(
+        self,
+        run: dict[str, Any],
+        *,
+        stage: str,
+        coding: list[dict[str, Any]] | None = None,
+    ) -> dict[str, Any] | None:
+        frame = self._media_frequency_frame(run["project_id"], include_holdout=False)
+        if frame.empty:
+            return None
+        existing = self.db.execute(
+            "SELECT calc_id, params_json FROM calculations WHERE run_id=? AND method_id='media_frequency'",
+            (run["run_id"],),
+        )
+        for row in existing:
+            params = json.loads(row["params_json"] or "{}")
+            if params.get("stage") == stage:
+                return None
+        return self.stats.run(
+            project_id=run["project_id"],
+            run_id=run["run_id"],
+            method_id="media_frequency",
+            frame=frame,
+            params={"stage": stage, "coding": coding or []},
+            dataset_hash=run.get("data_hash") or "pending",
+            partition_used="exploratory",
+            exploratory=True,
+        )
+
     def _fulfill_calculation_requests(self, run: dict[str, Any], parsed: dict[str, Any]) -> None:
         requests = ((parsed.get("output") or {}).get("calculation_requests") or [])
         if not requests:
@@ -642,6 +713,8 @@ class Orchestrator:
             "SELECT COUNT(*) AS n FROM evidence WHERE project_id=? AND kind='media'",
             (project["project_id"],),
         )[0]["n"]
+        if media_n:
+            self._register_media_frequency(self.get_run(run_id), stage="pre_a03")
         for agent in ("A01", "A02", "A03", "A04"):
             if agent == "A03" and (variant == "A" or not media_n):
                 task_id = new_id("TASK")

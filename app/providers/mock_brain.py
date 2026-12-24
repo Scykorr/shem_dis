@@ -232,19 +232,20 @@ def _a03(envelope: dict[str, Any]) -> dict[str, Any]:
     coding = []
     observations = []
     reserved = _ids(envelope, "OBS", max(1, min(3, len(groups))))
-    for i, (group, items) in enumerate(groups.items()):
-        first = items[0]
+    for item in evidence:
         coding.append(
             {
-                "evidence_id": first["evidence_id"],
-                "origin_group": group,
+                "evidence_id": item["evidence_id"],
+                "origin_group": item["origin_group"],
                 "theme": "учебная тема",
                 "target": envelope["passport"]["question"],
-                "tone": "NOT_CODED" if not envelope.get("artifacts") else "AMBIGUOUS",
-                "locator": first["locator"],
-                "rationale": "Кодирование ограничено пакетом; повтор origin_group не считается независимым подтверждением.",
+                "tone": "AMBIGUOUS",
+                "locator": item["locator"],
+                "rationale": "Кодирование выполнено для каждой публикации пакета; повтор origin_group не считается независимым подтверждением.",
             }
         )
+    for i, (group, items) in enumerate(groups.items()):
+        first = items[0]
         if i < len(reserved):
             observations.append(
                 {

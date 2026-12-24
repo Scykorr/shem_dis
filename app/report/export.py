@@ -79,7 +79,59 @@ def export_html(path: Path, title: str, sections: list[dict[str, Any]], figures:
     return path
 
 
-def export_markdown(path: Path, title: str, sections: list[dict[str, Any]], state: str) -> Path:
+def media_frequency_markdown(calc: dict[str, Any] | None) -> list[str]:
+    if not calc:
+        return []
+    result = calc.get("result") or {}
+    summary = result.get("summary") or {}
+    lines = [
+        "## Частотный анализ медиапубликаций",
+        "",
+        f"Расчёт `{calc.get('calc_id')}`: публикации {summary.get('publications_count')}, "
+        f"уникальные сюжеты {summary.get('unique_stories_count')}, "
+        f"коэффициент дедупликации {summary.get('deduplication_ratio')}.",
+        f"Период {summary.get('date_min')} — {summary.get('date_max')}; "
+        f"закодировано {summary.get('coded_count')} из {summary.get('total_count')} "
+        f"({summary.get('coverage_pct')}%).",
+        "",
+        "Тональность медиапубликаций отражает медийную повестку и не является измерением общественного мнения. "
+        "Перепечатки одного `origin_group` не считаются независимыми подтверждениями.",
+        "",
+        "### Рубрики × тональность",
+        "",
+        "| Рубрика | Публикации | Уникальные сюжеты | POSITIVE | NEGATIVE | NEUTRAL | AMBIGUOUS | UNASSIGNED |",
+        "|---|---:|---:|---:|---:|---:|---:|---:|",
+    ]
+    for item in (result.get("by_rubric") or [])[:12]:
+        tones = item.get("tone_counts") or {}
+        lines.append(
+            f"| {item.get('name')} | {item.get('publications_count')} | {item.get('unique_stories_count')} | "
+            f"{tones.get('POSITIVE', 0)} | {tones.get('NEGATIVE', 0)} | {tones.get('NEUTRAL', 0)} | "
+            f"{tones.get('AMBIGUOUS', 0)} | {tones.get('UNASSIGNED', 0)} |"
+        )
+    lines.extend(["", "### Динамика по периодам", ""])
+    peak = summary.get("peak_period") or {}
+    if peak:
+        lines.append(
+            f"Пик публикаций: {peak.get('period')} ({peak.get('publications_count')} публикаций)."
+        )
+        lines.append("")
+    for item in (result.get("by_period") or [])[:24]:
+        lines.append(
+            f"- {item.get('period')}: публикации {item.get('publications_count')}, "
+            f"уникальные сюжеты {item.get('unique_stories_count')}"
+        )
+    lines.append("")
+    return lines
+
+
+def export_markdown(
+    path: Path,
+    title: str,
+    sections: list[dict[str, Any]],
+    state: str,
+    extra_lines: list[str] | None = None,
+) -> Path:
     lines = [f"# {title}", "", f"**{mark_unapproved(state)}**", ""]
     for item in sections:
         lines.append(f"## {item.get('heading')}")
@@ -88,6 +140,8 @@ def export_markdown(path: Path, title: str, sections: list[dict[str, Any]], stat
             lines.append("")
             lines.append("claim_id: " + ", ".join(para.get("claim_ids") or []))
             lines.append("")
+    if extra_lines:
+        lines.extend(extra_lines)
     path.write_text("\n".join(lines), encoding="utf-8")
     return path
 

@@ -10,6 +10,7 @@ import pandas as pd
 from app.data.classification import normalize_classification
 from app.data.excel import read_xlsx_with_hyperlinks
 from app.data.locale import parse_date, parse_number
+from app.data.media import enrich_media_payload, load_block_dictionary
 from app.data.pii import scan_rows
 from app.data.reshape import mapping_sources, resolve_mapping_value, wide_to_long
 from app.db import Database
@@ -159,6 +160,14 @@ class DataManager:
             df = wide_to_long(df, id_columns=wide_id_columns, value_columns=wide_value_columns)
             df = _stringify_frame(df)
         preview_columns = [str(c) for c in df.columns]
+        project_row = self.db.execute_one("SELECT passport_json, config_json FROM projects WHERE project_id = ?", (project_id,))
+        project_ctx = None
+        if project_row:
+            project_ctx = {
+                "passport": json.loads(project_row["passport_json"]),
+                "config": json.loads(project_row["config_json"]),
+            }
+        block_dictionary = load_block_dictionary(project_ctx) if kind == "media" else {}
 
         normalized_rows: list[dict[str, Any]] = []
         excluded: list[dict[str, Any]] = []
@@ -221,6 +230,12 @@ class DataManager:
                         mapped["value"] = None
             mapped["_locator"] = mapped.get("locator") or f"{dest.name}:{idx}"
             mapped = {k: _json_safe(v) for k, v in mapped.items()}
+            if kind == "media":
+                mapped = enrich_media_payload(
+                    mapped,
+                    block_dictionary=block_dictionary,
+                    date_format=locale.get("date_format") or None,
+                )
             mapped_rows_for_pii.append(mapped)
             record_hash = sha256_json({k: mapped[k] for k in sorted(mapped) if not str(k).startswith("_") and not str(k).startswith("raw_")})
             origin_group = str(mapped.get("origin_group") or mapped.get("story_id") or record_hash[:16])

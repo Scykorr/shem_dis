@@ -18,6 +18,14 @@ KIND_BY_ROLE = {
 }
 
 
+def _prioritize_calculations(calculations: list[dict[str, Any]], packet_limit: int) -> list[dict[str, Any]]:
+    media = [item for item in calculations if item.get("method_id") == "media_frequency"]
+    other = [item for item in calculations if item.get("method_id") != "media_frequency"]
+    reserved = media[-2:]
+    room = max(0, packet_limit - len(reserved))
+    return reserved + other[:room]
+
+
 class PacketBuilder:
     def __init__(self, db: Database, library: ContractLibrary):
         self.db = db
@@ -124,7 +132,7 @@ class PacketBuilder:
             "phase": phase,
             "passport": self.passport_envelope(project, run),
             "evidence": evidence,
-            "calculations": calculations[:packet_limit],
+            "calculations": _prioritize_calculations(calculations, packet_limit),
             "artifacts": artifacts,
             "reserved_ids": reserved_ids or [new_id("ID") for _ in range(3)],
             "limits": {

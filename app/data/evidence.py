@@ -94,6 +94,7 @@ class EvidenceStore:
                         payload.get("period")
                         or payload.get("period_start")
                         or payload.get("date")
+                        or payload.get("Дата публикации")
                         or "не указан"
                     )
                     conn.execute(
