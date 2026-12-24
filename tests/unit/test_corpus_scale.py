@@ -69,7 +69,9 @@ def test_rule_nlp_separates_general_sentiment_and_target_mention(tmp_path):
     gov = next(row for row in rows if "Губернатор" in (row["title"] or ""))
     assert anns[fire["publication_id"]]["general_sentiment"] == "NEGATIVE"
     assert anns[fire["publication_id"]]["mentions_target"] is False
+    assert anns[fire["publication_id"]]["rubric"] == "Происшествия, ЧС и криминал"
     assert anns[gov["publication_id"]]["mentions_target"] is True
+    assert anns[gov["publication_id"]]["rubric"] == "Доверие к власти и управление"
     backend = RuleBasedBackend()
     annotated = backend.annotate("Губернатор поддержал проект", target_keywords=["губернатор"])
     assert annotated["general_sentiment"] in {"POSITIVE", "NEGATIVE", "NEUTRAL"}

@@ -1,3 +1,4 @@
-from app.nlp.pipeline import preprocess_region
+from app.nlp.preprocess import preprocess_region
+from app.nlp.rubrics import RUBRICS
 
-__all__ = ["preprocess_region"]
+__all__ = ["preprocess_region", "RUBRICS"]

@@ -113,7 +113,7 @@ def cmd_corpus_preprocess(args: argparse.Namespace) -> None:
     from app.nlp.pipeline import preprocess_region
 
     store = _corpus_store(args)
-    result = preprocess_region(store, region_id=args.region_id, backend_kind=args.backend)
+    result = preprocess_region(store, region_id=args.region_id, backend_kind=args.backend, force=args.force)
     print(json.dumps(result, ensure_ascii=False, indent=2))
 
 
@@ -185,6 +185,7 @@ def main() -> None:
     prep = sub.add_parser("corpus-preprocess", help="Stage 1 NLP по корпусу")
     prep.add_argument("--region-id", required=True)
     prep.add_argument("--backend", default="rule", choices=["rule", "hf"])
+    prep.add_argument("--force", action="store_true", help="Пересчитать уже размеченные публикации")
     prep.add_argument("--sqlite", default=None)
     prep.add_argument("--database-url", default=None)
     corpus_run = sub.add_parser("corpus-run", help="Запустить MAHD по срезу корпуса")
