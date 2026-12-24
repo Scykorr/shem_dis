@@ -333,12 +333,16 @@ class Orchestrator:
                 )
         budget = run["budget"]
         profile = self._profile(run)
+        coding_envelope = envelope
+        a03_scale = None
+        if agent_id == "A03" and (envelope.get("evidence") or []):
+            coding_envelope, a03_scale = self._prepare_a03_coding_envelope(run, project, envelope)
         try:
             if agent_id == "A03" and (envelope.get("evidence") or []):
                 parsed, response = self._execute_a03_batches(
                     run=run,
                     project=project,
-                    envelope=envelope,
+                    envelope=coding_envelope,
                     profile=profile,
                     budget=budget,
                     task_id=task_id,
@@ -347,6 +351,8 @@ class Orchestrator:
                     allow_external=allow_external,
                     classification=classification,
                     transfer_confirmed=transfer_confirmed,
+                    full_envelope=envelope,
+                    scale_meta=a03_scale,
                 )
                 last_error = None
             else:
@@ -503,6 +509,8 @@ class Orchestrator:
         allow_external,
         classification,
         transfer_confirmed,
+        full_envelope=None,
+        scale_meta=None,
     ):
         pending = plan_a03_batches(envelope, profile, self.library)
         parts: list[dict[str, Any]] = []
@@ -554,10 +562,93 @@ class Orchestrator:
                     continue
                 raise
         merged = merge_a03_outputs(parts, envelope)
-        pin_envelope_ids(envelope, merged)
+        target_envelope = full_envelope or envelope
+        if scale_meta and scale_meta.get("story_members"):
+            from app.orchestration.a03_scale import propagate_story_coding
+
+            output = merged.get("output") or {}
+            evidence_by_id = {item["evidence_id"]: item for item in target_envelope.get("evidence") or []}
+            propagated = propagate_story_coding(
+                output.get("coding") or [],
+                scale_meta["story_members"],
+                evidence_by_id,
+            )
+            clean_coding = []
+            for row in propagated:
+                item = dict(row)
+                item.pop("story_representative_id", None)
+                item.pop("propagated_from_story", None)
+                clean_coding.append(item)
+            output["coding"] = clean_coding
+            scale_meta.setdefault("audit", {})["propagated_coding"] = [
+                {
+                    "evidence_id": row.get("evidence_id"),
+                    "story_representative_id": row.get("story_representative_id"),
+                    "propagated_from_story": row.get("propagated_from_story"),
+                }
+                for row in propagated
+            ]
+            limits = list(output.get("corpus_limits") or [])
+            limits.append(
+                "A03 coded unique story representatives; coding propagated to reprints of the same story_id."
+            )
+            output["corpus_limits"] = limits
+            merged["output"] = output
+        pin_envelope_ids(target_envelope, merged)
         self.library.validate("A03", "output", merged)
-        validate_output_application(self.library, envelope, merged)
+        validate_output_application(self.library, target_envelope, merged)
+        if scale_meta:
+            usage = dict(run.get("usage") or {})
+            usage["a03_scale"] = scale_meta.get("audit") or {}
+            run["usage"] = usage
+            self._save_run(run)
         return merged, last_response
+
+    def _prepare_a03_coding_envelope(
+        self,
+        run: dict[str, Any],
+        project: dict[str, Any],
+        envelope: dict[str, Any],
+    ) -> tuple[dict[str, Any], dict[str, Any] | None]:
+        config = project.get("config") or {}
+        mode = str(config.get("a03_mode") or "full")
+        story_dedup = bool(config.get("story_dedup")) if "story_dedup" in config else mode == "targeted"
+        if mode == "full" and not story_dedup:
+            return envelope, None
+        from app.orchestration.a03_scale import dedupe_stories, select_targeted_evidence
+
+        evidence = list(envelope.get("evidence") or [])
+        annotations = {
+            item["evidence_id"]: {
+                "mentions_target": bool((item.get("measurement") or {}).get("mentions_target")),
+                "rubric": item.get("rubric"),
+            }
+            for item in evidence
+        }
+        # payload annotations may live on evidence via period/origin only; read dataset payload flags if present
+        selected = evidence
+        if mode == "targeted":
+            selected = select_targeted_evidence(
+                evidence,
+                annotations,
+                sample_size=int(config.get("validation_sample_size") or 400),
+            )
+        members = {item["evidence_id"]: [item["evidence_id"]] for item in selected}
+        representatives = selected
+        if story_dedup:
+            representatives, members = dedupe_stories(selected)
+        coding_envelope = dict(envelope)
+        coding_envelope["evidence"] = representatives
+        audit = {
+            "a03_mode": mode,
+            "story_dedup": story_dedup,
+            "publications_count": len(evidence),
+            "selected_publications": len(selected),
+            "unique_stories_coded": len(representatives),
+            "propagated_publications": max(0, len(selected) - len(representatives)),
+            "dedup_ratio": round(len(representatives) / len(selected), 6) if selected else 0.0,
+        }
+        return coding_envelope, {"story_members": members, "audit": audit}
 
     def _batch_evidence_ids(self, batch: list[dict[str, Any]]) -> list[str]:
         return [str(item.get("evidence_id")) for item in batch if item.get("evidence_id")]
@@ -663,6 +754,8 @@ class Orchestrator:
                     "media_source": payload.get("media_source") or payload.get("channel"),
                     "channel": payload.get("channel"),
                     "source_tonality": payload.get("source_tonality"),
+                    "general_sentiment": payload.get("general_sentiment"),
+                    "mentions_target": payload.get("mentions_target"),
                     "locator": row["locator"],
                 }
             )

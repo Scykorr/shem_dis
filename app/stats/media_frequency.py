@@ -121,6 +121,12 @@ def compute_media_frequency(
     data["origin_group"] = data["origin_group"].map(lambda value: _text(value, "не указан"))
     data["period_norm"] = data.apply(_period_of, axis=1)
     data["tone_norm"] = data.apply(_tone_of, axis=1)
+    if "general_sentiment" in data.columns:
+        data["general_sentiment_norm"] = data["general_sentiment"].map(
+            lambda value: _text(value).upper() if _text(value).upper() in CODED_TONES else "UNASSIGNED"
+        )
+    else:
+        data["general_sentiment_norm"] = "UNASSIGNED"
     rubric_col = "rubric" if "rubric" in data.columns else None
     data["rubric_norm"] = data[rubric_col].map(lambda value: _text(value, "Не указана")) if rubric_col else "Не указана"
     data["theme_norm"] = data["theme"].map(lambda value: _text(value, "Не указана")) if "theme" in data.columns else "Не указана"
@@ -222,10 +228,13 @@ def compute_media_frequency(
         "by_rubric": by_rubric,
         "by_theme": by_theme,
         "by_tone": by_tone,
+        "by_target_tone": by_tone,
+        "by_general_sentiment": _group_table(data, "general_sentiment_norm", publications_count, unique_stories_count),
         "rubric_x_tone": rubric_x_tone,
         "period_x_tone": period_x_tone,
         "by_source": by_source,
         "time_series": time_series,
         "methodological_note": "Тональность медиапубликаций отражает медийную повестку и не является измерением общественного мнения.",
+        "sentiment_distinction": "general_sentiment — общая тональность текста Stage 1 NLP; target_tone — оценка A03 относительно предмета паспорта. Эти ряды нельзя смешивать.",
     }
     return result, publications_count, warnings, "SUCCEEDED"

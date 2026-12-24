@@ -29,6 +29,7 @@ METHODS = {
     "multiplicity_adjust",
     "time_series_diagnostics",
     "media_frequency",
+    "annotation_validation",
 }
 
 SCRIPT_HASH = sha256_text("mahd.stats.engine.v1")
@@ -92,6 +93,16 @@ class StatsEngine:
                 result, n, warnings, status = self._multiplicity(params)
             elif method_id == "time_series_diagnostics":
                 result, n, warnings, status = self._ts_diag(data, params)
+            elif method_id == "annotation_validation":
+                from app.stats.validation import classification_metrics
+
+                pairs = params.get("pairs") or []
+                y_true = [str(item.get("stage1")) for item in pairs]
+                y_pred = [str(item.get("stage2")) for item in pairs]
+                result = classification_metrics(y_true, y_pred)
+                n = len(pairs)
+                status = "SUCCEEDED" if pairs else "BLOCKED"
+                warnings = ["Сравнение general_sentiment Stage 1 и target_tone Stage 2 выполняется только на валидационной выборке."]
             elif method_id == "media_frequency":
                 from app.stats.media_frequency import compute_media_frequency
 
