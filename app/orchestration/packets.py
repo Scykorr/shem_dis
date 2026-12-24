@@ -59,6 +59,16 @@ def summarize_media_frequency(calc: dict[str, Any]) -> dict[str, Any]:
     return item
 
 
+def dedupe_media_frequency_for_prompt(calc: dict[str, Any]) -> dict[str, Any]:
+    """Drop prompt-only duplicates; SQLite and export keep the full calculation."""
+    item = _strip_media_coding(calc)
+    result = dict(item.get("result") or {})
+    result.pop("time_series", None)
+    result.pop("period_x_tone", None)
+    item["result"] = result
+    return item
+
+
 def _scope_calculations(
     calculations: list[dict[str, Any]],
     packet_limit: int,
@@ -71,7 +81,7 @@ def _scope_calculations(
         if agent_id == "A03":
             reserved = [summarize_media_frequency(preferred)]
         else:
-            reserved = [_strip_media_coding(preferred)]
+            reserved = [dedupe_media_frequency_for_prompt(preferred)]
     room = max(0, packet_limit - len(reserved))
     return reserved + other[:room]
 

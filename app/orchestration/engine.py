@@ -190,6 +190,15 @@ class Orchestrator:
         self.audit.record(actor="researcher", action="run.resume", object_id=run_id, run_id=run_id, reason=f"возврат в {target}")
         return self.get_run(run_id)
 
+    def fail_run(self, run_id: str, reason: str) -> dict[str, Any]:
+        run = self.get_run(run_id)
+        if run["status"] in {"FAILED", "CANCELLED", "EXPORTED"}:
+            return run
+        run = self.transition(run_id, "FAILED", actor="orchestrator", reason=reason)
+        run["stop_reason"] = reason
+        self._save_run(run)
+        return self.get_run(run_id)
+
     def cancel(self, run_id: str) -> dict[str, Any]:
         run = self.get_run(run_id)
         run["status"] = "CANCELLED"
@@ -851,6 +860,9 @@ class Orchestrator:
                 results[agent] = self.execute_agent(run_id, agent, "ANALYSIS", mock_script=mock_script)
             except ApplicationValidationError as exc:
                 results[agent] = {"error": str(exc), "status": "FAILED"}
+                if agent == "A03":
+                    self.fail_run(run_id, str(exc))
+                    return results
         return results
 
     def run_generation(self, run_id: str, mock_script: dict | None = None) -> dict[str, Any]:

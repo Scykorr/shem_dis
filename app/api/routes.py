@@ -222,6 +222,8 @@ def _run_scope(run_id: str, scope: str) -> None:
         orch.approve_data(run_id)
     if scope in {"full", "analysis", "demo"}:
         orch.run_analysis(run_id)
+        if orch.get_run(run_id)["status"] == "FAILED":
+            return
     if scope in {"full", "generation", "demo"}:
         if orch.get_run(run_id)["status"] == "ANALYSIS":
             orch.run_generation(run_id)
@@ -282,7 +284,9 @@ def _run_scope(run_id: str, scope: str) -> None:
                 ],
             )
             c["reports"].final_verify(run_id, run["project_id"])
-            c["reports"].render_and_export(run_id, run["project_id"])
+            exported = c["reports"].render_and_export(run_id, run["project_id"])
+            if not exported.get("ok", True) or exported.get("error") == "NO_REPORT":
+                orch.fail_run(run_id, exported.get("message") or "Нет проекта документа")
 
 
 @router.get("/runs/{run_id}/progress")

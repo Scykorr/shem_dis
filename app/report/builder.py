@@ -101,10 +101,32 @@ class ReportBuilder:
     def render_and_export(self, run_id: str, project_id: str) -> dict[str, Any]:
         report = self.latest_report(run_id)
         if not report:
-            raise KeyError("report")
+            return {
+                "ok": False,
+                "error": "NO_REPORT",
+                "message": "Нет проекта документа: синтез или редактирование не сформировали отчёт.",
+                "dir": None,
+                "docx": None,
+                "html": None,
+                "json": None,
+                "zip": None,
+                "label": None,
+                "figures": [],
+            }
         payload = report["payload"] or {}
         if not payload.get("report_draft"):
-            raise ValueError("Проект документа отсутствует или роль A10 вернула BLOCKED")
+            return {
+                "ok": False,
+                "error": "NO_REPORT",
+                "message": "Проект документа отсутствует или роль A10 вернула BLOCKED",
+                "dir": None,
+                "docx": None,
+                "html": None,
+                "json": None,
+                "zip": None,
+                "label": None,
+                "figures": [],
+            }
         draft = payload.get("report_draft") or {}
         figures_spec = payload.get("figures") or []
         out_dir = self.projects_dir / project_id / "exports" / run_id
@@ -173,6 +195,7 @@ class ReportBuilder:
             },
         )
         return {
+            "ok": True,
             "dir": str(out_dir),
             "docx": str(docx),
             "html": str(html),
