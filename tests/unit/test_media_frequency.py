@@ -172,8 +172,10 @@ def test_media_frequency_registered_before_and_after_a03(env, tmp_path):
         phase="ANALYSIS",
         task_id="t-a04",
     )
-    a04_methods = {item["method_id"] for item in a04["calculations"]}
-    assert "media_frequency" in a04_methods
+    a04_media = [item for item in a04["calculations"] if item["method_id"] == "media_frequency"]
+    assert len(a04_media) == 1
+    assert (a04_media[0].get("params") or {}).get("stage") == "post_a03"
+    assert "by_period" in (a04_media[0].get("result") or {})
     a09 = env["orch"].packets.build(
         project=env["projects"].get(project["project_id"]),
         run=env["orch"].get_run(run["run_id"]),

@@ -18,10 +18,60 @@ KIND_BY_ROLE = {
 }
 
 
-def _prioritize_calculations(calculations: list[dict[str, Any]], packet_limit: int) -> list[dict[str, Any]]:
+def _stage_of(calc: dict[str, Any]) -> str:
+    params = calc.get("params") or {}
+    return str(params.get("stage") or "")
+
+
+def _prefer_media_frequency(calculations: list[dict[str, Any]]) -> dict[str, Any] | None:
     media = [item for item in calculations if item.get("method_id") == "media_frequency"]
+    if not media:
+        return None
+    post = [item for item in media if _stage_of(item) == "post_a03"]
+    return (post or media)[-1]
+
+
+def _strip_media_coding(calc: dict[str, Any]) -> dict[str, Any]:
+    item = dict(calc)
+    params = dict(item.get("params") or {})
+    params.pop("coding", None)
+    item["params"] = params
+    return item
+
+
+def summarize_media_frequency(calc: dict[str, Any]) -> dict[str, Any]:
+    """Keep A03 batch prompts small: only corpus counts and date range, not full tables."""
+    item = _strip_media_coding(calc)
+    summary = ((item.get("result") or {}).get("summary") or {})
+    item["result"] = {
+        "summary": {
+            "publications_count": summary.get("publications_count"),
+            "unique_stories_count": summary.get("unique_stories_count"),
+            "date_min": summary.get("date_min"),
+            "date_max": summary.get("date_max"),
+            "coded_count": summary.get("coded_count"),
+            "coverage_pct": summary.get("coverage_pct"),
+            "stage": summary.get("stage") or _stage_of(calc),
+        }
+    }
+    item["warnings"] = ["Сводка media_frequency без полных таблиц."]
+    item["assumptions"] = ["publications_count отделён от unique_stories_count"]
+    return item
+
+
+def _scope_calculations(
+    calculations: list[dict[str, Any]],
+    packet_limit: int,
+    agent_id: str,
+) -> list[dict[str, Any]]:
     other = [item for item in calculations if item.get("method_id") != "media_frequency"]
-    reserved = media[-2:]
+    preferred = _prefer_media_frequency(calculations)
+    reserved: list[dict[str, Any]] = []
+    if preferred and agent_id not in {"A01", "A02"}:
+        if agent_id == "A03":
+            reserved = [summarize_media_frequency(preferred)]
+        else:
+            reserved = [_strip_media_coding(preferred)]
     room = max(0, packet_limit - len(reserved))
     return reserved + other[:room]
 
@@ -132,7 +182,7 @@ class PacketBuilder:
             "phase": phase,
             "passport": self.passport_envelope(project, run),
             "evidence": evidence,
-            "calculations": _prioritize_calculations(calculations, packet_limit),
+            "calculations": _scope_calculations(calculations, packet_limit, agent_id),
             "artifacts": artifacts,
             "reserved_ids": reserved_ids or [new_id("ID") for _ in range(3)],
             "limits": {

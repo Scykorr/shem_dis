@@ -235,6 +235,17 @@ class Orchestrator:
             seed=raw.get("seed"),
         )
 
+    def _open_a03_task(self, run_id: str) -> dict[str, Any] | None:
+        row = self.db.execute_one(
+            """
+            SELECT * FROM tasks
+            WHERE run_id=? AND agent_id='A03' AND phase='ANALYSIS' AND status IN ('QUEUED','RUNNING','FAILED')
+            ORDER BY updated_at DESC
+            """,
+            (run_id,),
+        )
+        return dict(row) if row else None
+
     def _accepted_task(self, run_id: str, agent_id: str, phase: str) -> dict[str, Any] | None:
         row = self.db.execute_one(
             """
@@ -272,9 +283,14 @@ class Orchestrator:
 
         if classification is None:
             classification = DataManager(self.db, self.data_dir / "projects").project_classification(run["project_id"])
-        task_id = new_id("TASK")
+        open_task = self._open_a03_task(run_id) if agent_id == "A03" and phase == "ANALYSIS" else None
+        task_id = open_task["task_id"] if open_task else new_id("TASK")
         prefix = {"A01": "OBS", "A02": "OBS", "A03": "OBS", "A04": "P", "A05": "H", "A09": "C", "A10": "REP"}.get(agent_id, "ID")
         reserved = [new_id(prefix) for _ in range(12)]
+        if open_task:
+            saved = json.loads(open_task.get("input_manifest_json") or "{}")
+            if saved.get("reserved_ids"):
+                reserved = list(saved["reserved_ids"])
         if agent_id == "A05" and phase == "CRITIQUE":
             reserved = [h["hypothesis_id"] for h in self.registry.list_latest(run_id)] + reserved
         if agent_id == "A03":
@@ -293,13 +309,19 @@ class Orchestrator:
         input_hash = sha256_json(envelope)
         now = utcnow()
         with self.db.transaction() as conn:
-            conn.execute(
-                """
-                INSERT INTO tasks(task_id, run_id, agent_id, phase, input_manifest_json, input_hash, status, output_hash, error, created_at, updated_at)
-                VALUES (?, ?, ?, ?, ?, ?, 'QUEUED', NULL, NULL, ?, ?)
-                """,
-                (task_id, run_id, agent_id, phase, json.dumps({"packet_limit": 40, "n_evidence": len(envelope["evidence"])}, ensure_ascii=False), input_hash, now, now),
-            )
+            if open_task:
+                conn.execute(
+                    "UPDATE tasks SET status='QUEUED', input_hash=?, error=NULL, updated_at=? WHERE task_id=?",
+                    (input_hash, now, task_id),
+                )
+            else:
+                conn.execute(
+                    """
+                    INSERT INTO tasks(task_id, run_id, agent_id, phase, input_manifest_json, input_hash, status, output_hash, error, created_at, updated_at)
+                    VALUES (?, ?, ?, ?, ?, ?, 'QUEUED', NULL, NULL, ?, ?)
+                    """,
+                    (task_id, run_id, agent_id, phase, json.dumps({"packet_limit": 40, "n_evidence": len(envelope["evidence"]), "reserved_ids": reserved}, ensure_ascii=False), input_hash, now, now),
+                )
         budget = run["budget"]
         profile = self._profile(run)
         try:
@@ -477,9 +499,14 @@ class Orchestrator:
         parts: list[dict[str, Any]] = []
         last_response = None
         index = 0
+        checkpoints = self._load_a03_checkpoints(run["run_id"])
         while pending:
             batch = pending.pop(0)
             index += 1
+            cached = self._cached_a03_parts(batch, checkpoints)
+            if cached:
+                parts.extend(cached)
+                continue
             batch_envelope = dict(envelope)
             batch_envelope["evidence"] = batch
             batch_envelope["reserved_ids"] = [f"{rid}-b{index}" for rid in (envelope.get("reserved_ids") or ["OBS"])]
@@ -499,6 +526,15 @@ class Orchestrator:
                 )
                 if last_error or parsed is None:
                     raise ApplicationValidationError(last_error or "пустой ответ A03", "TASK_FAILED")
+                self._save_a03_checkpoint(
+                    run_id=run["run_id"],
+                    task_id=task_id,
+                    input_hash=input_hash,
+                    batch_index=index,
+                    batch=batch,
+                    payload=parsed,
+                )
+                checkpoints = self._load_a03_checkpoints(run["run_id"])
                 parts.append(parsed)
                 last_response = response
             except ApplicationValidationError as exc:
@@ -513,6 +549,79 @@ class Orchestrator:
         self.library.validate("A03", "output", merged)
         validate_output_application(self.library, envelope, merged)
         return merged, last_response
+
+    def _batch_evidence_ids(self, batch: list[dict[str, Any]]) -> list[str]:
+        return [str(item.get("evidence_id")) for item in batch if item.get("evidence_id")]
+
+    def _batch_evidence_hash(self, evidence_ids: list[str]) -> str:
+        return sha256_json(evidence_ids)
+
+    def _load_a03_checkpoints(self, run_id: str) -> dict[str, dict[str, Any]]:
+        rows = self.db.execute(
+            "SELECT * FROM a03_batch_checkpoints WHERE run_id=? ORDER BY batch_index, created_at",
+            (run_id,),
+        )
+        loaded = {}
+        for row in rows:
+            loaded[row["evidence_ids_hash"]] = {
+                "batch_index": row["batch_index"],
+                "evidence_ids": json.loads(row["evidence_ids_json"]),
+                "payload": json.loads(row["payload_json"]),
+            }
+        return loaded
+
+    def _cached_a03_parts(
+        self,
+        batch: list[dict[str, Any]],
+        checkpoints: dict[str, dict[str, Any]],
+    ) -> list[dict[str, Any]] | None:
+        evidence_ids = self._batch_evidence_ids(batch)
+        exact = checkpoints.get(self._batch_evidence_hash(evidence_ids))
+        if exact:
+            return [exact["payload"]]
+        wanted = set(evidence_ids)
+        covering = []
+        covered: set[str] = set()
+        for item in sorted(checkpoints.values(), key=lambda row: row["batch_index"]):
+            ids = set(item["evidence_ids"])
+            if ids and ids <= wanted and not (ids & covered):
+                covering.append(item)
+                covered |= ids
+        if wanted and covered == wanted:
+            return [item["payload"] for item in covering]
+        return None
+
+    def _save_a03_checkpoint(
+        self,
+        *,
+        run_id: str,
+        task_id: str,
+        input_hash: str,
+        batch_index: int,
+        batch: list[dict[str, Any]],
+        payload: dict[str, Any],
+    ) -> None:
+        evidence_ids = self._batch_evidence_ids(batch)
+        with self.db.transaction() as conn:
+            conn.execute(
+                """
+                INSERT OR REPLACE INTO a03_batch_checkpoints(
+                    checkpoint_id, run_id, task_id, input_hash, batch_index,
+                    evidence_ids_hash, evidence_ids_json, payload_json, created_at
+                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
+                """,
+                (
+                    new_id("CKPT"),
+                    run_id,
+                    task_id,
+                    input_hash,
+                    batch_index,
+                    self._batch_evidence_hash(evidence_ids),
+                    json.dumps(evidence_ids, ensure_ascii=False),
+                    json.dumps(payload, ensure_ascii=False),
+                    utcnow(),
+                ),
+            )
 
     def _media_frequency_frame(self, project_id: str, *, include_holdout: bool = False) -> pd.DataFrame:
         rows = self.db.execute(
