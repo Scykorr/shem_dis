@@ -7,6 +7,14 @@ from app.corpus.store import CorpusStore
 from app.stats.validation import classification_metrics, stratified_sample
 
 
+def period_prefix(value: Any) -> str:
+    if value is None or value == "":
+        return ""
+    if hasattr(value, "isoformat"):
+        return str(value.isoformat())[:7]
+    return str(value)[:7]
+
+
 def resolve_model_version(
     store: CorpusStore,
     publication_ids: list[str],
@@ -55,7 +63,7 @@ def build_validation_sample(
             {
                 "publication_id": row["publication_id"],
                 "evidence_id": row["publication_id"],
-                "period": (row.get("published_at") or "")[:7],
+                "period": period_prefix(row.get("published_at")),
                 "rubric": ann.get("rubric") or row.get("rubric_source") or "Не указана",
                 "title": row.get("title") or "",
                 "text": row.get("cleaned_text") or row.get("title") or "",

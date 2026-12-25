@@ -240,6 +240,34 @@ def test_corpus_validate_selects_latest_or_requested_model_version(tmp_path):
     assert requested["annotated"] == 2
 
 
+def test_build_validation_sample_accepts_datetime_published_at(tmp_path):
+    from datetime import datetime
+
+    from app.corpus.validate import build_validation_sample
+
+    store = SqliteCorpusStore(tmp_path / "corpus.sqlite")
+    path = tmp_path / "oko.csv"
+    path.write_text(
+        "Дата публикации,Источник,ID сюжета,Заголовок,Текст\n"
+        "2024-01-15,Газета,S1,ДТП,ДТП с автобусом\n",
+        encoding="utf-8",
+    )
+    ingest_path(store, path, region_id="vologda")
+    preprocess_region(store, region_id="vologda")
+    original = store.list_publications
+
+    def _with_datetime(region_id, *, date_from=None, date_to=None):
+        rows = original(region_id, date_from=date_from, date_to=date_to)
+        for row in rows:
+            row["published_at"] = datetime(2024, 1, 15, 12, 30, 0)
+        return rows
+
+    store.list_publications = _with_datetime  # type: ignore[method-assign]
+    sample = build_validation_sample(store, region_id="vologda", sample_size=400)
+    assert sample["sample_size"] == 1
+    assert sample["sample"][0]["period"] == "2024-01"
+
+
 def test_sqlite_batch_upsert_and_latest_model_version(tmp_path):
     store = SqliteCorpusStore(tmp_path / "corpus.sqlite")
     path = tmp_path / "oko.csv"

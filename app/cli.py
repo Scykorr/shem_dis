@@ -152,6 +152,7 @@ def cmd_corpus_run(args: argparse.Namespace) -> None:
         date_from=args.date_from,
         date_to=args.date_to,
         model_version=args.model_version,
+        publication_ids=getattr(args, "publication_ids", None),
         work_dir=settings.data_dir / "corpus_slices",
     )
     orch = Orchestrator(db, audit, settings.data_dir)
@@ -223,6 +224,7 @@ def cmd_corpus_validate(args: argparse.Namespace) -> None:
             database_url=args.database_url,
             analyze=True,
             model_version=sample["model_version"],
+            publication_ids=[item["publication_id"] for item in sample["sample"]],
         )
         cmd_corpus_run(run_args)
         return

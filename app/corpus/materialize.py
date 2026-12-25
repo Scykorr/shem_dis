@@ -23,9 +23,13 @@ def materialize_corpus_slice(
     date_from: str | None = None,
     date_to: str | None = None,
     model_version: str | None = None,
+    publication_ids: list[str] | None = None,
     work_dir: Path,
 ) -> dict[str, Any]:
     rows = store.list_publications(region_id, date_from=date_from, date_to=date_to)
+    if publication_ids is not None:
+        allowed = set(publication_ids)
+        rows = [row for row in rows if row["publication_id"] in allowed]
     publication_ids = [row["publication_id"] for row in rows]
     if model_version:
         loaded = store.list_nlp_annotations(publication_ids, model_version)
@@ -59,7 +63,11 @@ def materialize_corpus_slice(
                     "locator": row["publication_id"],
                     "text": row.get("cleaned_text") or row.get("title") or "",
                     "origin_group": row.get("story_id") or row["publication_id"],
-                    "date": row.get("published_at") or "",
+                    "date": (
+                        row.get("published_at").isoformat()
+                        if hasattr(row.get("published_at"), "isoformat")
+                        else (row.get("published_at") or "")
+                    ),
                     "media_source": row.get("source") or "",
                     "channel": row.get("channel") or "",
                     "rubric": ann.get("rubric") or row.get("rubric_source") or "Не указана",
