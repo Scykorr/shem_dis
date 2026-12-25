@@ -202,12 +202,79 @@ RUBRIC_BY_NAME = {item.name: item for item in RUBRICS}
 RUBRIC_NAMES = tuple(item.name for item in RUBRICS)
 RUBRIC_INDEX = {item.name: index for index, item in enumerate(RUBRICS)}
 
+LEAD_CHARS = 250
 _PREVENTION_CUES = ("как защитить", "защитить лес", "профилактик", "меры безопасности", "урок безопасности")
 _EDUCATION_CUES = ("школьник", "школ", "ученик", "учител", "урок", "заняти", "студент")
-_HARD_INCIDENT_MARKERS = (
-    "дтп", "погиб", "заминир", "мошенник", "аферист", "убийств", "краж", "грабеж", "грабёж",
-    "столкнул", "сбил", "наехал", "под колес", "загорел", "взрыв", "эвакуац", "паводок",
-    "суд приговорил", "полиция задержала", "следственный комитет",
+_EXCLUSION_PATTERNS = (
+    re.compile(r"как\s+защитить"),
+    re.compile(r"представил\w*\s+отчет"),
+    re.compile(r"отчет\w*\s+о\s+(работе|деятельности)"),
+    re.compile(r"начальник\w*\s+умвд"),
+    re.compile(r"законодательн\w+\s+собран"),
+    re.compile(r"самый\s+ценный\s+груз"),
+    re.compile(r"гуманитарн\w*\s+(груз|колонн|конво)"),
+    re.compile(r"денежное\s+дерево"),
+    re.compile(r"доход\w*\s+от\s+лес"),
+)
+_TITLE_INCIDENT_PATTERNS = (
+    re.compile(r"(?<![0-9a-zа-яё])дтп(?![0-9a-zа-яё])"),
+    re.compile(r"столкнул"),
+    re.compile(r"(?<![0-9a-zа-яё])сбил"),
+    re.compile(r"наехал"),
+    re.compile(r"упал\w*\s+под"),
+    re.compile(r"под\s+колес"),
+    re.compile(r"погиб"),
+    re.compile(r"заминир"),
+    re.compile(r"лжеминир"),
+    re.compile(r"сообщени\w*\s+о\s+минирован"),
+    re.compile(r"мошенник"),
+    re.compile(r"аферист"),
+    re.compile(r"лишил\w*.{0,40}(сумм|денег|рубл)"),
+    re.compile(r"пропал\w*\s+без\s+вести"),
+    re.compile(r"поиск\w*\s+пропавш"),
+    re.compile(r"убийств"),
+    re.compile(r"(?<![0-9a-zа-яё])краж"),
+    re.compile(r"грабеж"),
+    re.compile(r"загорел"),
+    re.compile(r"(?<![0-9a-zа-яё])пожар(?!н)"),
+    re.compile(r"(?<![0-9a-zа-яё])взрыв"),
+    re.compile(r"паводок"),
+)
+_LEAD_INCIDENT_PATTERNS = (
+    re.compile(r"(?<![0-9a-zа-яё])дтп(?![0-9a-zа-яё])"),
+    re.compile(r"столкнул"),
+    re.compile(r"(?<![0-9a-zа-яё])сбил"),
+    re.compile(r"наехал"),
+    re.compile(r"упал\w*\s+под"),
+    re.compile(r"под\s+колес"),
+    re.compile(r"погиб"),
+    re.compile(r"заминир"),
+    re.compile(r"лжеминир"),
+    re.compile(r"сообщени\w*\s+о\s+минирован"),
+    re.compile(r"мошенник"),
+    re.compile(r"аферист"),
+    re.compile(r"лишил\w*.{0,40}(сумм|денег|рубл)"),
+    re.compile(r"пропал\w*\s+без\s+вести"),
+    re.compile(r"поиск\w*\s+пропавш"),
+)
+_MISSING_PERSON_NAME = re.compile(r"ищут\s+[А-ЯЁ][а-яё]+\s+[А-ЯЁ][а-яё]+")
+_HARD_TITLE_EVENT = (
+    re.compile(r"(?<![0-9a-zа-яё])дтп(?![0-9a-zа-яё])"),
+    re.compile(r"погиб"),
+    re.compile(r"заминир"),
+    re.compile(r"лжеминир"),
+    re.compile(r"мошенник"),
+    re.compile(r"пропал\w*\s+без\s+вести"),
+)
+_SVO_PATTERNS = (
+    re.compile(r"(?<![0-9a-zа-яё])сво(?![0-9a-zа-яё])"),
+    re.compile(r"спецоперац"),
+    re.compile(r"специальн\w*\s+военн\w*\s+операц"),
+    re.compile(r"участник\w*\s+сво(?![0-9a-zа-яё])"),
+    re.compile(r"ветеран\w*\s+сво(?![0-9a-zа-яё])"),
+    re.compile(r"в\s+зону\s+сво(?![0-9a-zа-яё])"),
+    re.compile(r"мобилизованн"),
+    re.compile(r"фонд\w*\s+[«\"„]?защитники\s+отечества"),
 )
 
 
@@ -235,87 +302,97 @@ def _contains(blob: str, marker: str) -> bool:
     return _has_short_token(blob, marker)
 
 
+def split_title_and_lead(text: str, title: str | None = None) -> tuple[str, str, str]:
+    body = (text or "").strip()
+    title_text = (title or "").strip()
+    if not title_text:
+        title_text = body if len(body) <= LEAD_CHARS else body[:180]
+    lead = body[:LEAD_CHARS] if body else title_text
+    if title_text and title_text not in body:
+        combined = f"{title_text}. {body}".strip()
+    else:
+        combined = body or title_text
+    return title_text, lead, combined
+
+
 def has_svo_anchor(text: str) -> bool:
-    blob = _normalize(text)
-    if not blob:
+    raw = text or ""
+    if not raw.strip():
         return False
-    if _has_short_token(blob, "сво"):
+    if re.search(r"\bСВО\b", raw):
         return True
-    if "специальн" in blob and "военн" in blob:
+    blob = _normalize(raw)
+    return any(pattern.search(blob) for pattern in _SVO_PATTERNS)
+
+
+def _matches_any(blob: str, patterns: tuple[re.Pattern[str], ...]) -> bool:
+    return any(pattern.search(blob) for pattern in patterns)
+
+
+def _title_excluded(title_blob: str) -> bool:
+    if _matches_any(title_blob, _HARD_TITLE_EVENT):
+        return False
+    if any(cue in title_blob for cue in _PREVENTION_CUES) and any(cue in title_blob for cue in _EDUCATION_CUES):
         return True
-    if "участник" in blob and ("боев" in blob and "действ" in blob):
+    return _matches_any(title_blob, _EXCLUSION_PATTERNS)
+
+
+def has_incident_priority(text: str, title: str | None = None) -> bool:
+    title_text, lead, _combined = split_title_and_lead(text, title)
+    title_raw = title_text
+    title_blob = _normalize(title_text)
+    lead_blob = _normalize(lead)
+    if not title_blob and not lead_blob:
+        return False
+    if _title_excluded(title_blob):
+        return False
+    if _MISSING_PERSON_NAME.search(title_raw) or _MISSING_PERSON_NAME.search(lead[:LEAD_CHARS]):
         return True
-    if "защитник" in blob and "отечеств" in blob:
+    if _matches_any(title_blob, _TITLE_INCIDENT_PATTERNS):
         return True
-    if "мобилизован" in blob or "контрактник" in blob:
+    if title_blob and lead_blob and lead_blob != title_blob and _matches_any(lead_blob, _LEAD_INCIDENT_PATTERNS):
         return True
-    if "гуманитарн" in blob and any(token in blob for token in ("фронт", "бойц", "донбасс")):
-        return True
-    if "ветеран" in blob and "боев" in blob:
-        return True
-    if "бойц" in blob and any(token in blob for token in ("фронт", "военн", "донбасс")):
+    if not title and _matches_any(lead_blob, _LEAD_INCIDENT_PATTERNS):
         return True
     return False
 
 
-def has_incident_priority(text: str) -> bool:
-    blob = _normalize(text)
-    if not blob:
-        return False
-    markers = (
-        "дтп", "авария", "аварии", "аварию", "столкнул", "сбил", "наехал", "погиб", "пожар", "загорел",
-        "убийств", "краж", "грабеж", "грабёж", "мошенник", "аферист", "заминир",
-        "эвакуац", "уголовн", "взрыв", "паводок", "чс", "происшеств",
-        "суд приговорил", "полиция задержала", "следственный комитет",
-        "под колесами",
-    )
-    hit = any(_contains(blob, marker) for marker in markers)
-    if "лишил" in blob and any(token in blob for token in ("сумм", "денег", "рубл")):
-        hit = True
-    if "прокуратур" in blob and any(token in blob for token in ("проверк", "дело")):
-        hit = True
-    if not hit:
-        return False
-    prevention = any(cue in blob for cue in _PREVENTION_CUES)
-    education = any(cue in blob for cue in _EDUCATION_CUES)
-    hard = any(_contains(blob, marker) for marker in _HARD_INCIDENT_MARKERS)
-    if prevention and education and not hard:
-        return False
-    return True
-
-
-def apply_domain_guards_to_scores(scores, text: str):
+def apply_domain_guards_to_scores(scores, text: str, title: str | None = None):
     import numpy as np
 
     guarded = np.asarray(scores, dtype=float).copy()
     svo_idx = RUBRIC_INDEX[SVO_RUBRIC]
     incident_idx = RUBRIC_INDEX[INCIDENT_RUBRIC]
-    if not has_svo_anchor(text):
+    _title, _lead, combined = split_title_and_lead(text, title)
+    if not has_svo_anchor(combined):
         guarded[svo_idx] = -1e9
-    if has_incident_priority(text):
+    if has_incident_priority(text, title=title):
         guarded[incident_idx] = float(np.max(guarded)) + 0.25
     return guarded
 
 
-def classify_rubric_by_keywords(text: str) -> tuple[str, float]:
-    blob = _normalize(text)
+def classify_rubric_by_keywords(text: str, title: str | None = None) -> tuple[str, float]:
+    title_text, lead, combined = split_title_and_lead(text, title)
+    blob = _normalize(combined)
     if not blob:
         return EMPTY_RUBRIC, 0.0
-    if has_incident_priority(blob):
+    if has_incident_priority(text, title=title):
         return INCIDENT_RUBRIC, 0.9
     best_name = DEFAULT_BACKGROUND
     best_hits = 0
     best_is_kpi = True
-    svo_ok = has_svo_anchor(blob)
-    prevention = any(cue in blob for cue in _PREVENTION_CUES) and any(cue in blob for cue in _EDUCATION_CUES)
+    svo_ok = has_svo_anchor(combined)
+    prevention = _title_excluded(_normalize(title_text))
+    incident_scope = _normalize(f"{title_text} {lead}")
     for rubric in RUBRICS:
         if rubric.name == SVO_RUBRIC and not svo_ok:
             continue
         hits = 0
+        scope = incident_scope if rubric.name == INCIDENT_RUBRIC else blob
         for keyword in rubric.keywords:
             if prevention and rubric.name == INCIDENT_RUBRIC and keyword in {"пожар", "чс"}:
                 continue
-            if _contains(blob, keyword):
+            if _contains(scope, keyword):
                 hits += 1
         if rubric.name == SVO_RUBRIC and svo_ok:
             hits = max(hits, 1)
@@ -330,21 +407,24 @@ def classify_rubric_by_keywords(text: str) -> tuple[str, float]:
     return best_name, confidence
 
 
-def keyword_boosts(text: str) -> list[float]:
-    blob = _normalize(text)
+def keyword_boosts(text: str, title: str | None = None) -> list[float]:
+    title_text, lead, combined = split_title_and_lead(text, title)
+    blob = _normalize(combined)
     boosts = []
-    svo_ok = has_svo_anchor(blob)
-    incident = has_incident_priority(blob)
-    prevention = any(cue in blob for cue in _PREVENTION_CUES) and any(cue in blob for cue in _EDUCATION_CUES)
+    svo_ok = has_svo_anchor(combined)
+    incident = has_incident_priority(text, title=title)
+    prevention = _title_excluded(_normalize(title_text))
+    incident_scope = _normalize(f"{title_text} {lead}")
     for rubric in RUBRICS:
         if rubric.name == SVO_RUBRIC and not svo_ok:
             boosts.append(0.0)
             continue
         hits = 0
+        scope = incident_scope if rubric.name == INCIDENT_RUBRIC else blob
         for keyword in rubric.keywords:
             if prevention and rubric.name == INCIDENT_RUBRIC and keyword in {"пожар", "чс"}:
                 continue
-            if _contains(blob, keyword):
+            if _contains(scope, keyword):
                 hits += 1
         boost = min(0.18, 0.06 * hits)
         if rubric.name == INCIDENT_RUBRIC and incident:

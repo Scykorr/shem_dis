@@ -3,6 +3,7 @@ from __future__ import annotations
 import argparse
 import json
 from pathlib import Path
+from typing import Any
 
 from app.audit.log import AuditLog
 from app.data.evidence import EvidenceStore
@@ -154,11 +155,78 @@ def cmd_corpus_run(args: argparse.Namespace) -> None:
         work_dir=settings.data_dir / "corpus_slices",
     )
     orch = Orchestrator(db, audit, settings.data_dir)
-    run = orch.create_run(args.project_id, mode="M", provider_mode=args.provider)
+    profile = None
+    if args.provider == "LOCAL":
+        profile = {
+            "id": "local-cli",
+            "mode": "LOCAL",
+            "provider_kind": getattr(args, "provider_kind", "ollama"),
+            "base_url": getattr(args, "base_url", "http://127.0.0.1:11434/v1"),
+            "model_id": getattr(args, "model", "qwen3-14b-q5"),
+            "timeout_s": getattr(args, "timeout", 180),
+            "prompt_profile": getattr(args, "prompt_profile", "full"),
+            "supports_json_schema": True,
+            "max_output_tokens": 8192,
+            "context_limit": 24576,
+            "max_retries": 2,
+        }
+    run = orch.create_run(args.project_id, mode="M", provider_mode=args.provider, profile=profile)
     orch.approve_data(run["run_id"])
     payload = {"run_id": run["run_id"], "slice": slice_info, "a03_mode": args.a03_mode}
     if args.analyze:
         payload["analysis"] = orch.run_analysis(run["run_id"])
+    print(json.dumps(payload, ensure_ascii=False, indent=2, default=str))
+
+
+def cmd_corpus_validate(args: argparse.Namespace) -> None:
+    from app.corpus.validate import build_validation_sample, compare_stage_labels
+
+    store = _corpus_store(args)
+    sample = build_validation_sample(
+        store,
+        region_id=args.region_id,
+        sample_size=args.sample_size,
+        model_version=args.model_version,
+        date_from=args.date_from,
+        date_to=args.date_to,
+    )
+    payload: dict[str, Any] = {
+        "region_id": sample["region_id"],
+        "model_version": sample["model_version"],
+        "publications": sample["publications"],
+        "annotated": sample["annotated"],
+        "sample_size": sample["sample_size"],
+        "a03_mode": "targeted",
+        "validation_sample_size": args.sample_size,
+    }
+    if args.labels_json:
+        pairs = json.loads(Path(args.labels_json).read_text(encoding="utf-8"))
+        payload["metrics"] = compare_stage_labels(pairs)
+    if args.analyze:
+        if not args.project_id:
+            raise SystemExit("Для --analyze нужен --project-id")
+        run_args = argparse.Namespace(
+            project_id=args.project_id,
+            region_id=args.region_id,
+            date_from=args.date_from,
+            date_to=args.date_to,
+            a03_mode="targeted",
+            no_story_dedup=False,
+            validation_sample_size=args.sample_size,
+            provider=args.provider,
+            provider_kind=args.provider_kind,
+            base_url=args.base_url,
+            model=args.model,
+            timeout=args.timeout,
+            prompt_profile=args.prompt_profile,
+            sqlite=args.sqlite,
+            database_url=args.database_url,
+            analyze=True,
+            model_version=sample["model_version"],
+        )
+        cmd_corpus_run(run_args)
+        return
+    payload["sample_ids"] = [item["publication_id"] for item in sample["sample"]]
     print(json.dumps(payload, ensure_ascii=False, indent=2, default=str))
 
 
@@ -206,10 +274,32 @@ def main() -> None:
     corpus_run.add_argument("--no-story-dedup", action="store_true")
     corpus_run.add_argument("--validation-sample-size", type=int, default=400)
     corpus_run.add_argument("--provider", default="MOCK", choices=["MOCK", "LOCAL", "EXTERNAL_API"])
+    corpus_run.add_argument("--provider-kind", default="ollama")
+    corpus_run.add_argument("--base-url", default="http://127.0.0.1:11434/v1")
+    corpus_run.add_argument("--model", default="qwen3-14b-q5")
+    corpus_run.add_argument("--timeout", type=float, default=180)
+    corpus_run.add_argument("--prompt-profile", default="full", choices=["full", "compact"])
     corpus_run.add_argument("--sqlite", default=None)
     corpus_run.add_argument("--database-url", default=None)
     corpus_run.add_argument("--analyze", action="store_true")
     corpus_run.add_argument("--model-version", default=None, help="Версия NLP; по умолчанию берётся последняя разметка")
+    validate = sub.add_parser("corpus-validate", help="Стратифицированная выборка и проверка A03")
+    validate.add_argument("--region-id", required=True)
+    validate.add_argument("--project-id", default=None)
+    validate.add_argument("--sample-size", type=int, default=400)
+    validate.add_argument("--model-version", default=None, help="Версия NLP; по умолчанию берётся последняя разметка")
+    validate.add_argument("--date-from", default=None)
+    validate.add_argument("--date-to", default=None)
+    validate.add_argument("--labels-json", default=None, help="JSON-пары stage1/stage2 для F1 и kappa")
+    validate.add_argument("--provider", default="LOCAL", choices=["MOCK", "LOCAL", "EXTERNAL_API"])
+    validate.add_argument("--provider-kind", default="ollama")
+    validate.add_argument("--base-url", default="http://127.0.0.1:11434/v1")
+    validate.add_argument("--model", default="qwen3-14b-q5")
+    validate.add_argument("--timeout", type=float, default=180)
+    validate.add_argument("--prompt-profile", default="full", choices=["full", "compact"])
+    validate.add_argument("--sqlite", default=None)
+    validate.add_argument("--database-url", default=None)
+    validate.add_argument("--analyze", action="store_true")
     args = parser.parse_args()
     if args.cmd == "demo":
         cmd_demo(args)
@@ -225,6 +315,8 @@ def main() -> None:
         cmd_corpus_preprocess(args)
     elif args.cmd == "corpus-run":
         cmd_corpus_run(args)
+    elif args.cmd == "corpus-validate":
+        cmd_corpus_validate(args)
 
 
 if __name__ == "__main__":

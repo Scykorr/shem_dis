@@ -20,7 +20,7 @@ python -m app.cli corpus-ingest --path D:\data\oko --region-id vologda --region-
 
 ```powershell
 python -m pip install -e ".[nlp]"
-python -m app.cli corpus-preprocess --region-id vologda --backend hf --batch-size 64
+python -m app.cli corpus-preprocess --region-id vologda --backend hf --batch-size 64 --database-url $env:DATABASE_URL
 ```
 
 Без `[nlp]` используется детерминированный rule-based backend. `general_sentiment` Stage 1 и `target_tone` A03 хранятся раздельно. Повторная разметка той же модели: `python -m app.cli corpus-preprocess --region-id vologda --backend hf --force`. Новая `model_version` обрабатывается отдельно, поэтому смена эмбеддера не требует `--force`. `--batch-size` задаёт размер батча инференса и пакетной записи аннотаций в БД.
@@ -48,16 +48,27 @@ Stage 1 относит каждую публикацию к одной из 14 �
 
 При `--backend hf` рубрика выбирается по косинусной близости эмбеддингов `intfloat/multilingual-e5-base` к описаниям рубрик. Перед кодированием к описаниям добавляется префикс `passage: `, к текстам публикаций — `query: `. На CUDA модель работает в `float16` / `autocast`. Модель можно сменить через конструктор или `MAHD_RUBRIC_MODEL`; `model_version` включает имя эмбеддера.
 
-Поверх семантического сходства действуют доменные правила:
-- «Поддержка участников СВО» допускается только при явном якоре: `СВО`, специальная военная операция, участник боевых действий, защитники Отечества, мобилизованный, контрактник, ветераны боевых действий и близкие формулировки.
-- Явные маркеры ДТП, гибели, пожара, минирования, мошенничества, задержания и других происшествий поднимают рубрику «Происшествия, ЧС и криминал». Профилактический урок для школьников про защиту леса от пожара остаётся в образовании.
+Поверх семантического сходства действуют доменные правила редакции `r2`:
+- «Поддержка участников СВО» допускается только при явном якоре: `\bСВО\b`, `спецоперац`, специальная военная операция, участник/ветеран СВО, зона СВО, мобилизованные, фонд «Защитники Отечества». Культурные, исторические и партийные тексты без этих якорей в рубрику не попадают.
+- `has_incident_priority` смотрит заголовок и только однозначные события в первых 250 символах лида. Случайные упоминания пожара, суда, полиции, уголовного дела или штрафа в теле статьи приоритет не включают. Профилактические уроки, отчёты УМВД, гуманитарные грузы и лесные доходы не форсируются в «Происшествия». Минирование и поиски пропавших относятся к происшествиям.
 
-`corpus-run` по умолчанию читает последнюю аннотацию публикации. Старые версии модели сохраняются отдельно и не смешиваются в одной выборке.
+`model_version` для `--backend hf` имеет вид `hf:blanchefort/rubert-base-cased-sentiment+intfloat/multilingual-e5-base+r2`. Старые версии `rubert-tiny2` и `e5` без `+r2` сохраняются рядом.
+
+`corpus-run` и `corpus-validate` по умолчанию читают последнюю аннотацию публикации. `--model-version` фиксирует конкретную версию.
+
+## Стратифицированная проверка A03
+
+```powershell
+python -m app.cli corpus-validate --region-id vologda --sample-size 400 --model-version "hf:blanchefort/rubert-base-cased-sentiment+intfloat/multilingual-e5-base+r2" --database-url $env:DATABASE_URL
+python -m app.cli corpus-validate --project-id <ID> --region-id vologda --sample-size 400 --model-version "hf:blanchefort/rubert-base-cased-sentiment+intfloat/multilingual-e5-base+r2" --provider LOCAL --base-url http://127.0.0.1:11434/v1 --model qwen3-14b-q5 --prompt-profile full --analyze --database-url $env:DATABASE_URL
+```
+
+Без `--model-version` выбирается самая частая последняя `model_version` среди аннотаций региона. `--analyze` запускает targeted A03 на 400 публикациях через локальный Ollama; `num_ctx=24576`, `max_output_tokens=8192`, `prompt_profile=full`, `packet_limit=40`, reasoning не отключается.
 
 ## Прогон по срезу корпуса
 
 ```powershell
-python -m app.cli corpus-run --project-id <ID> --region-id vologda --date-from 2024-01-01 --date-to 2025-01-01 --a03-mode targeted --validation-sample-size 400 --analyze
+python -m app.cli corpus-run --project-id <ID> --region-id vologda --date-from 2024-01-01 --date-to 2025-01-01 --a03-mode targeted --validation-sample-size 400 --provider LOCAL --model qwen3-14b-q5 --prompt-profile full --analyze
 ```
 
 `--a03-mode full` сохраняет полное кодирование всех публикаций. В режиме `targeted` A03 кодирует упоминания предмета паспорта, пиковые периоды и стратифицированную выборку; `--no-story-dedup` отключает дедупликацию сюжетов.

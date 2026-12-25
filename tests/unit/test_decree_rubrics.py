@@ -81,7 +81,7 @@ def test_preprocess_writes_decree_rubric_and_force_reprocesses(tmp_path):
     assert forced["processed"] == 1
     row = store.list_publications("vologda")[0]
     assert row["rubric_source"] == "Происшествия"
-    ann = store.list_nlp_annotations([row["publication_id"]], "rule-based-v2")[0]
+    ann = store.list_nlp_annotations([row["publication_id"]], "rule-based-v3")[0]
     assert ann["rubric"] == "Происшествия, ЧС и криминал"
 
 
@@ -147,6 +147,99 @@ def test_e5_prefixes_are_applied_for_queries_and_passages():
     assert backend.prepare_embed_texts(["прототип рубрики"], query=False) == ["passage: прототип рубрики"]
 
 
+NEGATIVE_INCIDENT_HEADLINES = (
+    "Как защитить лес от пожара теперь знают школьники из Вытегры",
+    "Начальник УМВД России по Вологодской области представил отчет депутатам Законодательного Собрания",
+    "Самый ценный груз",
+    "Денежное дерево",
+)
+POSITIVE_INCIDENT_HEADLINES = (
+    "Жительница лишилась крупной суммы, поверив мошенникам",
+    "В ДТП с автобусом пострадали пассажиры",
+    "Пешеход упал под автобус",
+    "Мужчина погиб под колёсами поезда",
+    "Неизвестные „заминировали“ детскую поликлинику и два детсада в Великом Устюге",
+    "С 22 августа ищут Александра Макковеева, родственники просят помощи",
+)
+NEGATIVE_SVO_HEADLINES = (
+    "Фестиваль кружева „Vita Lace“ пройдет летом в Вологде",
+    "В Вологде открылся фестиваль чая",
+    "Выставка о казаках открылась в музее",
+    "Исторические реконструкторы показали бой XIX века",
+    "Сторонники «Единой России» провели встречу с жителями",
+)
+POSITIVE_SVO_HEADLINES = (
+    "На Вологодчине учредили памятный знак „За участие в специальной военной операции“",
+    "Гуманитарный груз отправили в зону СВО",
+    "Участнику СВО вручили медаль",
+)
+
+
+def test_incident_priority_is_title_scoped_and_covers_regressions():
+    from app.nlp.rubrics import has_incident_priority, has_svo_anchor
+
+    body_noise = (
+        "В тексте статьи упоминаются пожар, суд, полиция, уголовное дело и штраф, "
+        "но сама публикация не является оперативной сводкой."
+    )
+    for title in NEGATIVE_INCIDENT_HEADLINES:
+        assert has_incident_priority(body_noise, title=title) is False, title
+        annotated = RuleBasedBackend().annotate(body_noise, target_keywords=["губернатор"], title=title)
+        assert annotated["rubric"] != "Происшествия, ЧС и криминал", title
+    for title in POSITIVE_INCIDENT_HEADLINES:
+        assert has_incident_priority(title, title=title) is True, title
+        annotated = RuleBasedBackend().annotate(title, target_keywords=["губернатор"], title=title)
+        assert annotated["rubric"] == "Происшествия, ЧС и криминал", title
+    for title in NEGATIVE_SVO_HEADLINES:
+        assert has_svo_anchor(title) is False, title
+        annotated = RuleBasedBackend().annotate(title, target_keywords=["губернатор"], title=title)
+        assert annotated["rubric"] != "Поддержка участников СВО", title
+    for title in POSITIVE_SVO_HEADLINES:
+        assert has_svo_anchor(title) is True, title
+        annotated = RuleBasedBackend().annotate(title, target_keywords=["губернатор"], title=title)
+        assert annotated["rubric"] == "Поддержка участников СВО", title
+    assert has_incident_priority("Как защитить лес от пожара теперь знают школьники из Вытегры") is False
+
+
+def test_hf_model_version_includes_r2_ruleset():
+    from app.nlp.backends import RULESET_VERSION
+    from app.nlp.hf_backend import HuggingFaceBackend
+
+    backend = HuggingFaceBackend.__new__(HuggingFaceBackend)
+    backend.model_version = (
+        "hf:blanchefort/rubert-base-cased-sentiment+intfloat/multilingual-e5-base+" + RULESET_VERSION
+    )
+    assert RULESET_VERSION == "r2"
+    assert backend.model_version.endswith("+r2")
+    assert "intfloat/multilingual-e5-base" in backend.model_version
+
+
+def test_corpus_validate_selects_latest_or_requested_model_version(tmp_path):
+    from app.corpus.validate import build_validation_sample
+
+    store = SqliteCorpusStore(tmp_path / "corpus.sqlite")
+    path = tmp_path / "oko.csv"
+    path.write_text(
+        "Дата публикации,Источник,ID сюжета,Заголовок,Текст\n"
+        "2024-01-01,Газета,S1,ДТП,ДТП с автобусом\n"
+        "2024-02-01,Газета,S2,СВО,Участнику СВО вручили медаль\n",
+        encoding="utf-8",
+    )
+    ingest_path(store, path, region_id="vologda")
+    preprocess_region(store, region_id="vologda")
+    latest = build_validation_sample(store, region_id="vologda", sample_size=400)
+    assert latest["model_version"] == "rule-based-v3"
+    assert latest["sample_size"] == 2
+    requested = build_validation_sample(
+        store,
+        region_id="vologda",
+        sample_size=400,
+        model_version="rule-based-v3",
+    )
+    assert requested["model_version"] == "rule-based-v3"
+    assert requested["annotated"] == 2
+
+
 def test_sqlite_batch_upsert_and_latest_model_version(tmp_path):
     store = SqliteCorpusStore(tmp_path / "corpus.sqlite")
     path = tmp_path / "oko.csv"
@@ -181,9 +274,9 @@ def test_sqlite_batch_upsert_and_latest_model_version(tmp_path):
         item["publication_id"]: item
         for item in store.list_latest_nlp_annotations([row["publication_id"] for row in rows])
     }
-    assert all(item["model_version"] == "rule-based-v2" for item in latest.values())
+    assert all(item["model_version"] == "rule-based-v3" for item in latest.values())
     forced = preprocess_region(store, region_id="vologda", force=True, batch_size=2)
     assert forced["processed"] == 2
-    updated = store.list_nlp_annotations([rows[0]["publication_id"]], "rule-based-v2")
+    updated = store.list_nlp_annotations([rows[0]["publication_id"]], "rule-based-v3")
     assert len(updated) == 1
     assert updated[0]["rubric"] == "Происшествия, ЧС и криминал"

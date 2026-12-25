@@ -32,7 +32,7 @@ def materialize_corpus_slice(
     elif hasattr(store, "list_latest_nlp_annotations"):
         loaded = store.list_latest_nlp_annotations(publication_ids)
     else:
-        loaded = store.list_nlp_annotations(publication_ids, "rule-based-v2")
+        loaded = store.list_nlp_annotations(publication_ids, "rule-based-v3")
     annotations = {item["publication_id"]: item for item in loaded}
     work_dir.mkdir(parents=True, exist_ok=True)
     csv_path = work_dir / f"{region_id}_slice.csv"

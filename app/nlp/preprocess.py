@@ -50,10 +50,14 @@ def preprocess_region(
     for start in range(0, len(pending), batch_size):
         batch = pending[start : start + batch_size]
         texts = [row.get("cleaned_text") or row.get("title") or "" for row in batch]
+        titles = [row.get("title") or "" for row in batch]
         if hasattr(backend, "predict_batch"):
-            annotations = backend.predict_batch(texts, target_keywords=keywords)
+            annotations = backend.predict_batch(texts, target_keywords=keywords, titles=titles)
         else:
-            annotations = [backend.annotate(text, target_keywords=keywords) for text in texts]
+            annotations = [
+                backend.annotate(text, target_keywords=keywords, title=title)
+                for text, title in zip(texts, titles)
+            ]
         payload = []
         for row, annotation in zip(batch, annotations):
             rubric = annotation.get("rubric") or EMPTY_RUBRIC

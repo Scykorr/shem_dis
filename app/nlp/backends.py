@@ -15,12 +15,13 @@ POSITIVE = ("рост", "успех", "поддерж", "улучш", "откр�
 NEGATIVE = ("пожар", "авар", "кризис", "протест", "смерт", "обвал", "скандал")
 DEFAULT_SENTIMENT_MODEL = "blanchefort/rubert-base-cased-sentiment"
 DEFAULT_RUBRIC_MODEL = "intfloat/multilingual-e5-base"
+RULESET_VERSION = "r2"
 
 
 class NlpBackend(Protocol):
     model_version: str
 
-    def annotate(self, text: str, *, target_keywords: list[str]) -> dict[str, Any]: ...
+    def annotate(self, text: str, *, target_keywords: list[str], title: str | None = None) -> dict[str, Any]: ...
 
 
 def _sentiment_from_text(text: str) -> tuple[str, float]:
@@ -47,10 +48,10 @@ def e5_prefixed_texts(texts: list[str], *, query: bool) -> list[str]:
 
 
 class RuleBasedBackend:
-    model_version = "rule-based-v2"
+    model_version = "rule-based-v3"
 
-    def annotate(self, text: str, *, target_keywords: list[str]) -> dict[str, Any]:
-        rubric, confidence = classify_rubric_by_keywords(text)
+    def annotate(self, text: str, *, target_keywords: list[str], title: str | None = None) -> dict[str, Any]:
+        rubric, confidence = classify_rubric_by_keywords(text, title=title)
         sentiment, sentiment_confidence = _sentiment_from_text(text)
         entities = _target_entities(text, target_keywords)
         return {
@@ -63,8 +64,18 @@ class RuleBasedBackend:
             "model_version": self.model_version,
         }
 
-    def predict_batch(self, texts: list[str], *, target_keywords: list[str]) -> list[dict[str, Any]]:
-        return [self.annotate(text, target_keywords=target_keywords) for text in texts]
+    def predict_batch(
+        self,
+        texts: list[str],
+        *,
+        target_keywords: list[str],
+        titles: list[str] | None = None,
+    ) -> list[dict[str, Any]]:
+        titles = titles or [None] * len(texts)
+        return [
+            self.annotate(text, target_keywords=target_keywords, title=title)
+            for text, title in zip(texts, titles)
+        ]
 
 
 def l2_normalize(matrix):
@@ -79,17 +90,24 @@ def l2_normalize(matrix):
     return arr / norms
 
 
-def score_rubric_embeddings(text_embeddings, prototype_embeddings, texts: list[str]) -> list[dict[str, Any]]:
+def score_rubric_embeddings(
+    text_embeddings,
+    prototype_embeddings,
+    texts: list[str],
+    titles: list[str] | None = None,
+) -> list[dict[str, Any]]:
     import numpy as np
 
     texts_n = l2_normalize(text_embeddings)
     proto_n = l2_normalize(prototype_embeddings)
     sims = texts_n @ proto_n.T
+    titles = titles or [None] * len(texts)
     results = []
     for index, text in enumerate(texts):
+        title = titles[index]
         scores = sims[index].astype(float)
-        boosts = np.asarray(keyword_boosts(text), dtype=float)
-        boosted = apply_domain_guards_to_scores(scores + boosts, text)
+        boosts = np.asarray(keyword_boosts(text, title=title), dtype=float)
+        boosted = apply_domain_guards_to_scores(scores + boosts, text, title=title)
         best = int(np.argmax(boosted))
         raw = float(boosted[best])
         confidence = max(0.0, min(1.0, (raw + 1.0) / 2.0))
@@ -117,7 +135,7 @@ class HuggingFaceBackend:
         self.device = torch.device("cuda" if torch.cuda.is_available() else "cpu")
         self.sentiment_model = sentiment_model
         self.rubric_model = rubric_model
-        self.model_version = f"hf:{sentiment_model}+{rubric_model}"
+        self.model_version = f"hf:{sentiment_model}+{rubric_model}+{RULESET_VERSION}"
         self._sentiment = pipeline(
             "sentiment-analysis",
             model=sentiment_model,
@@ -163,10 +181,25 @@ class HuggingFaceBackend:
         pooled = summed / counts
         return l2_normalize(pooled.detach().float().cpu().numpy())
 
-    def predict_batch(self, texts: list[str], *, target_keywords: list[str]) -> list[dict[str, Any]]:
+    def predict_batch(
+        self,
+        texts: list[str],
+        *,
+        target_keywords: list[str],
+        titles: list[str] | None = None,
+    ) -> list[dict[str, Any]]:
         safe_texts = [text or "" for text in texts]
-        embeddings = self._encode_texts(safe_texts, query=True) if safe_texts else []
-        rubric_rows = score_rubric_embeddings(embeddings, self._prototype_embeddings, safe_texts) if safe_texts else []
+        safe_titles = list(titles or [""] * len(safe_texts))
+        embed_texts = [
+            f"{title}. {text}".strip(". ") if title and title not in (text or "") else (text or title or "")
+            for text, title in zip(safe_texts, safe_titles)
+        ]
+        embeddings = self._encode_texts(embed_texts, query=True) if embed_texts else []
+        rubric_rows = (
+            score_rubric_embeddings(embeddings, self._prototype_embeddings, safe_texts, titles=safe_titles)
+            if safe_texts
+            else []
+        )
         sentiments = self._sentiment([text[:512] for text in safe_texts], batch_size=min(32, max(1, len(safe_texts))))
         results = []
         for text, rubric_row, pred in zip(safe_texts, rubric_rows, sentiments):
@@ -195,8 +228,8 @@ class HuggingFaceBackend:
             )
         return results
 
-    def annotate(self, text: str, *, target_keywords: list[str]) -> dict[str, Any]:
-        return self.predict_batch([text], target_keywords=target_keywords)[0]
+    def annotate(self, text: str, *, target_keywords: list[str], title: str | None = None) -> dict[str, Any]:
+        return self.predict_batch([text], target_keywords=target_keywords, titles=[title or ""])[0]
 
 
 def build_backend(kind: str = "rule") -> NlpBackend:

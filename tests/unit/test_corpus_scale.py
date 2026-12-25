@@ -70,7 +70,7 @@ def test_rule_nlp_separates_general_sentiment_and_target_mention(tmp_path):
     result = preprocess_region(store, region_id="vologda", target_keywords=["губернатор"])
     assert result["processed"] == 2
     rows = store.list_publications("vologda")
-    anns = {item["publication_id"]: item for item in store.list_nlp_annotations([r["publication_id"] for r in rows], "rule-based-v2")}
+    anns = {item["publication_id"]: item for item in store.list_nlp_annotations([r["publication_id"] for r in rows], "rule-based-v3")}
     fire = next(row for row in rows if "Пожар" in (row["title"] or ""))
     gov = next(row for row in rows if "Губернатор" in (row["title"] or ""))
     assert anns[fire["publication_id"]]["general_sentiment"] == "NEGATIVE"
