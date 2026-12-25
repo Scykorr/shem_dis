@@ -1,0 +1,85 @@
+{% extends "base.html" %}
+{% block content %}
+<h1>Результаты и экспорт</h1>
+<p class="lead">Гипотезы, расчёты, замечания и материалы прогона {{ run.run_id }}.</p>
+<nav class="nav" style="margin-bottom:1rem">
+  <a href="/ui/projects/{{ run.project_id }}">Данные и профиль</a>
+  <a href="/ui/runs/{{ run.run_id }}">Запуск и ход анализа</a>
+  <a class="active" href="/ui/runs/{{ run.run_id }}/results">Результаты и экспорт</a>
+</nav>
+<section class="card">
+  <h2>Гипотезы</h2>
+  <table>
+    <thead><tr><th>Карточка</th><th>Статус</th><th>Балл</th><th>Формулировка</th></tr></thead>
+    <tbody>
+    {% for h in hyps %}
+      <tr>
+        <td>{{ h.hypothesis_id }} · v{{ h.version }}</td>
+        <td>{{ h.state }}</td>
+        <td>{{ h.score if h.score is not none else "не вычислен" }}</td>
+        <td>{{ h.payload.statement }}</td>
+      </tr>
+    {% else %}
+      <tr><td colspan="4">Карточек пока нет.</td></tr>
+    {% endfor %}
+    </tbody>
+  </table>
+  {% if blocks %}
+    <p class="banner">Есть неснятые блокировки: {{ blocks|length }}. Высокий балл их не отменяет.</p>
+  {% endif %}
+</section>
+<section class="card">
+  <h2>Расчёты</h2>
+  <table>
+    <thead><tr><th>Метод</th><th>Статус</th><th>Наблюдений</th><th>Результат</th></tr></thead>
+    <tbody>
+    {% for c in calculations %}
+      <tr><td>{{ c.method_id }}</td><td>{{ c.status }}</td><td>{{ c.n }}</td><td>{{ c.result_json }}</td></tr>
+    {% else %}
+      <tr><td colspan="4">Расчётов пока нет.</td></tr>
+    {% endfor %}
+    </tbody>
+  </table>
+</section>
+<section class="card">
+  <h2>Замечания и сверка</h2>
+  <ul>
+    {% for c in critiques %}
+      <li>{{ c.review_id }} · {{ c.payload.reviewer_role }} · {{ c.payload.recommendation }}</li>
+    {% else %}
+      <li class="muted">Замечаний пока нет.</li>
+    {% endfor %}
+  </ul>
+</section>
+<section class="card">
+  <h2>Артефакты агентов</h2>
+  {% for art in artifacts %}
+    <article class="agent" style="margin-bottom:0.7rem">
+      <header>
+        <h3>{{ art.kind }}</h3>
+        <button type="button" class="secondary" data-json-toggle="art-{{ art.artifact_id }}">Показать JSON</button>
+      </header>
+      <pre id="art-{{ art.artifact_id }}" data-pretty="{{ art.summary }}" data-json="{{ art.payload_json }}">{{ art.summary }}</pre>
+    </article>
+  {% else %}
+    <p class="muted">Артефактов пока нет.</p>
+  {% endfor %}
+</section>
+<section class="card">
+  <h2>Материалы</h2>
+  {% if report %}
+    <p class="banner">{{ "Проект" if report.state != "APPROVED" else "Утверждено" }}</p>
+  {% else %}
+    <p>Проект справки ещё не сформирован.</p>
+  {% endif %}
+  <p>
+    <a class="btn secondary" href="/api/runs/{{ run.run_id }}/download/docx">DOCX</a>
+    <a class="btn secondary" href="/api/runs/{{ run.run_id }}/download/html">HTML</a>
+    <a class="btn secondary" href="/api/runs/{{ run.run_id }}/download/json">JSON</a>
+    <a class="btn secondary" href="/api/runs/{{ run.run_id }}/download/zip">ZIP</a>
+  </p>
+  <form method="post" action="/ui/runs/{{ run.run_id }}/export">
+    <button type="submit">Сформировать отчёты</button>
+  </form>
+</section>
+{% endblock %}

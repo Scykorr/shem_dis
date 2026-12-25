@@ -1,0 +1,13 @@
+indicator_code,indicator_name,value,unit,region,period_start,period_end,periodicity,version,source,locator
+U1,Учебный показатель,10,ед.,Учебный регион,2022-01-01,2022-03-31,quarter,1,demo,statistics.csv:2
+U1,Учебный показатель,11,ед.,Учебный регион,2022-04-01,2022-06-30,quarter,1,demo,statistics.csv:3
+U1,Учебный показатель,12,ед.,Учебный регион,2022-07-01,2022-09-30,quarter,1,demo,statistics.csv:4
+U1,Учебный показатель,12.5,ед.,Учебный регион,2022-10-01,2022-12-31,quarter,1,demo,statistics.csv:5
+U1,Учебный показатель,13,ед.,Учебный регион,2023-01-01,2023-03-31,quarter,1,demo,statistics.csv:6
+U1,Учебный показатель,13.5,ед.,Учебный регион,2023-04-01,2023-06-30,quarter,1,demo,statistics.csv:7
+U1,Учебный показатель,14,ед.,Учебный регион,2023-07-01,2023-09-30,quarter,1,demo,statistics.csv:8
+U1,Учебный показатель,14.2,ед.,Учебный регион,2023-10-01,2023-12-31,quarter,1,demo,statistics.csv:9
+U1,Учебный показатель,15,ед.,Учебный регион,2024-01-01,2024-03-31,quarter,1,demo,statistics.csv:10
+U1,Учебный показатель,15.4,ед.,Учебный регион,2024-04-01,2024-06-30,quarter,1,demo,statistics.csv:11
+U1,Учебный показатель,,ед.,Учебный регион,2024-07-01,2024-09-30,quarter,1,demo,statistics.csv:12
+U1,Учебный показатель,16,ед.,Учебный регион,2024-10-01,2024-12-31,quarter,1,demo,statistics.csv:13

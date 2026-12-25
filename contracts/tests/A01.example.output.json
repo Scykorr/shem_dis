@@ -1,0 +1,40 @@
+{
+  "schema_version": "5.1-reg.1",
+  "agent_id": "A01",
+  "run_id": "demo-run",
+  "task_id": "demo-task",
+  "status": "PARTIAL",
+  "output": {
+    "observations": [
+      {
+        "observation_id": "OBS-demo-1",
+        "agent_id": "A01",
+        "text": "Учебный показатель за 2024 г. составляет 12 ед.",
+        "evidence_ids": [
+          "E-demo-1"
+        ],
+        "calc_ids": [],
+        "scope": {
+          "region": "Учебный регион",
+          "period": "2024",
+          "population": "агрегат региона",
+          "unit_of_analysis": "регион-год",
+          "level": "aggregate"
+        },
+        "limitations": [
+          "Синтетическое единичное наблюдение; динамика не определена."
+        ]
+      }
+    ],
+    "calculation_requests": [],
+    "comparability_issues": [
+      "Нет второго периода."
+    ]
+  },
+  "limitations": [
+    "Одно синтетическое наблюдение."
+  ],
+  "required_actions": [
+    "Для анализа динамики предоставить сопоставимые периоды."
+  ]
+}

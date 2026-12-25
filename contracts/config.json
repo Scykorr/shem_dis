@@ -1,0 +1,282 @@
+{
+  "version": "5.1-reg.1",
+  "schema_version": "5.1-reg.1",
+  "language": "ru",
+  "status": "draft_for_pilot",
+  "defaults": {
+    "N": 12,
+    "K": 3,
+    "max_cycles": 2,
+    "max_retries": 2,
+    "max_parallel": 1,
+    "weights_percent": {
+      "empirical_testability": 25,
+      "data_grounding": 25,
+      "sociological_relevance": 20,
+      "theoretical_grounding": 10,
+      "novelty": 10,
+      "practical_usefulness": 10
+    },
+    "expert_gate": {
+      "median_empirical_testability_min": 3,
+      "median_data_grounding_min": 3,
+      "unresolved_block_allowed": false,
+      "expert_count": null
+    },
+    "limits_requiring_approval": [
+      "input_tokens",
+      "output_tokens",
+      "wall_time",
+      "cost",
+      "expert_count",
+      "primary_contrast",
+      "seed_if_supported"
+    ],
+    "N_scope": "task_total_not_per_packet",
+    "K_scope": "task_total",
+    "data_context_required": true,
+    "source_variants": [
+      "A",
+      "B",
+      "V"
+    ],
+    "holdout_default": "none_until_explicit_approval",
+    "confirmatory_adjustment_default": "Holm",
+    "exploratory_adjustment": "BH_if_justified",
+    "ordinary_ols_gate": "joint_n > predictor_count+1 AND full_rank AND approved_assumptions",
+    "source_absence_behavior": "SKIPPED_NOT_APPLICABLE (workflow, not model status)",
+    "intra_then_inter": true
+  },
+  "profiles": {
+    "full": {
+      "common": "prompts/common.txt",
+      "include_role_prompt": true,
+      "schema": "phase_specific_role_output"
+    },
+    "compact": {
+      "common": "prompts/common.txt",
+      "include_role_prompt": true,
+      "schema": "same_contract_only_reachable_defs",
+      "note": "No semantic requirements removed; smaller context and optional nonessential examples absent. If token limit remains insufficient, split authorised input or stop."
+    },
+    "vologda_data_profile": "profiles/vologda/profile.json"
+  },
+  "roles": [
+    {
+      "id": "A01",
+      "name": "Статистик",
+      "phase": [
+        "ANALYSIS"
+      ],
+      "kinds": [
+        "indicator_dictionary",
+        "data_profile",
+        "block_manifest",
+        "pair_manifest",
+        "source_registry",
+        "method_catalog"
+      ]
+    },
+    {
+      "id": "A02",
+      "name": "Социолог",
+      "phase": [
+        "ANALYSIS"
+      ],
+      "kinds": [
+        "survey_dictionary",
+        "data_profile",
+        "block_manifest",
+        "pair_manifest",
+        "source_registry",
+        "method_catalog"
+      ]
+    },
+    {
+      "id": "A03",
+      "name": "Медиааналитик",
+      "phase": [
+        "ANALYSIS"
+      ],
+      "kinds": [
+        "codebook",
+        "media_profile",
+        "block_manifest",
+        "pair_manifest",
+        "source_registry",
+        "method_catalog"
+      ]
+    },
+    {
+      "id": "A04",
+      "name": "Теоретик",
+      "phase": [
+        "ANALYSIS"
+      ],
+      "kinds": [
+        "literature_catalog",
+        "ant_context",
+        "block_manifest",
+        "pair_manifest",
+        "source_registry",
+        "method_catalog"
+      ]
+    },
+    {
+      "id": "A05",
+      "name": "Генератор гипотез",
+      "phase": [
+        "GENERATION",
+        "CRITIQUE"
+      ],
+      "kinds": [
+        "observations",
+        "propositions",
+        "hypotheses",
+        "critiques",
+        "verification",
+        "block_manifest",
+        "pair_manifest",
+        "source_registry",
+        "method_catalog"
+      ]
+    },
+    {
+      "id": "A06",
+      "name": "Оппонент",
+      "phase": [
+        "CRITIQUE"
+      ],
+      "kinds": [
+        "hypotheses",
+        "revision_responses",
+        "block_manifest",
+        "pair_manifest",
+        "source_registry",
+        "method_catalog"
+      ]
+    },
+    {
+      "id": "A07",
+      "name": "Методолог",
+      "phase": [
+        "CRITIQUE",
+        "SELECTION",
+        "PLAN_LOCKED"
+      ],
+      "kinds": [
+        "hypotheses",
+        "critiques",
+        "revision_responses",
+        "data_profile",
+        "candidate_plan",
+        "block_manifest",
+        "pair_manifest",
+        "source_registry",
+        "method_catalog"
+      ]
+    },
+    {
+      "id": "A08",
+      "name": "Верификатор",
+      "phase": [
+        "CRITIQUE",
+        "TESTING",
+        "FINAL_VERIFY"
+      ],
+      "kinds": [
+        "hypotheses",
+        "test_plans",
+        "test_results",
+        "claims",
+        "report_draft",
+        "figure_render_manifest",
+        "revision_responses",
+        "block_manifest",
+        "pair_manifest",
+        "source_registry",
+        "method_catalog"
+      ]
+    },
+    {
+      "id": "A09",
+      "name": "Теоретик-аналитик",
+      "phase": [
+        "SYNTHESIS"
+      ],
+      "kinds": [
+        "observations",
+        "propositions",
+        "hypotheses",
+        "test_results",
+        "verification",
+        "approved_assessment",
+        "block_manifest",
+        "pair_manifest",
+        "source_registry",
+        "method_catalog"
+      ]
+    },
+    {
+      "id": "A10",
+      "name": "Редактор-корректор",
+      "phase": [
+        "EDITING"
+      ],
+      "kinds": [
+        "approved_claims",
+        "approved_brief",
+        "visualization_data",
+        "approved_image_assets",
+        "block_manifest",
+        "pair_manifest",
+        "source_registry",
+        "method_catalog"
+      ]
+    },
+    {
+      "id": "A11",
+      "name": "Координатор",
+      "phase": [
+        "DRAFT",
+        "DATA_APPROVED",
+        "ANALYSIS",
+        "GENERATION",
+        "CRITIQUE",
+        "SELECTION",
+        "PLAN_LOCKED",
+        "TESTING",
+        "NO_TEST_DATA",
+        "SYNTHESIS",
+        "HUMAN_REVIEW",
+        "EDITING",
+        "FINAL_VERIFY",
+        "APPROVED",
+        "PAUSED"
+      ],
+      "kinds": [
+        "run_state",
+        "task_manifest",
+        "human_decisions",
+        "budget_status",
+        "blocking_findings",
+        "block_manifest",
+        "pair_manifest",
+        "source_registry",
+        "method_catalog"
+      ]
+    }
+  ],
+  "modes": {
+    "S": "deterministic",
+    "U": "one_context",
+    "I": "isolated_generations",
+    "M": "functional_agents"
+  },
+  "providers": [
+    "LOCAL",
+    "EXTERNAL_API",
+    "MOCK"
+  ],
+  "automatic_provider_fallback": false
+}

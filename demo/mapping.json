@@ -1,0 +1,13 @@
+{
+  "indicator_code": "indicator_code",
+  "indicator_name": "indicator_name",
+  "value": "value",
+  "unit": "unit",
+  "region": "region",
+  "period_start": "period_start",
+  "period_end": "period_end",
+  "periodicity": "periodicity",
+  "version": "version",
+  "source": "source",
+  "locator": "locator"
+}

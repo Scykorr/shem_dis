@@ -1,0 +1,201 @@
+{
+  "profile_id": "vologda_20261222_draft",
+  "schema_version": "5.1-reg.1",
+  "dataset_id": "vologda-4289253b0004",
+  "file_name": "Vologda_statistics_expanded.xlsx",
+  "sha256": "4289253b00041d6769898496cc7717fb46f93f1f300c1f2fca10a0e17fb7d2fb",
+  "region": "Вологодская область",
+  "source_variant": "A",
+  "media_availability": "ABSENT",
+  "ant_availability": "NOT_AVAILABLE",
+  "default_main_slice_year": 2024,
+  "status": "DRAFT_REQUIRES_RESEARCHER_APPROVAL",
+  "source_registry": "source_registry.csv",
+  "variable_catalog": "variable_catalog.csv",
+  "audit": "audit.json",
+  "blocks": {
+    "income": "Доходы, стоимость жизни и неравенство",
+    "labour": "Занятость и труд",
+    "health": "Здравоохранение",
+    "housing": "Жилищная среда и строительство",
+    "infrastructure": "Социальная, транспортная и коммунальная инфраструктура",
+    "economy": "Экономика и отрасли",
+    "budget": "Бюджет",
+    "demography": "Демография",
+    "education": "Образование и культура"
+  },
+  "domain_map": {
+    "Материальное благополучие": "income",
+    "Неравенство доходов": "income",
+    "Стоимость жизни": "income",
+    "Потребительские цены": "income",
+    "Занятость": "labour",
+    "Рынок труда": "labour",
+    "Здравоохранение": "health",
+    "Жилищная среда": "housing",
+    "Жилищный фонд": "housing",
+    "Строительство": "housing",
+    "Ввод социальной и коммунальной инфраструктуры": "infrastructure",
+    "Промышленность": "economy",
+    "Выпуск продукции": "economy",
+    "Цены производителей и тарифы": "economy",
+    "Торговля и услуги": "economy",
+    "Сельское хозяйство": "economy",
+    "Предпринимательство": "economy",
+    "Экономический потенциал": "economy",
+    "Инвестиции": "economy",
+    "Бюджет": "budget",
+    "Демография": "demography",
+    "Дошкольное образование": "education",
+    "Культура": "education",
+    "Транспорт": "infrastructure",
+    "Связь": "infrastructure",
+    "Дорожная инфраструктура": "infrastructure",
+    "Безопасность дорожного движения": "infrastructure"
+  },
+  "sheets": [
+    {
+      "name": "Расширенные месячные",
+      "purpose": "canonical monthly numeric",
+      "period_keys": [
+        "period",
+        "year",
+        "month",
+        "region"
+      ],
+      "value_columns": "all after first 4 keys",
+      "legacy_cols_first": 10,
+      "legacy_source_join": "Исходные on period,year,month,region; source_wage/source_cpi/source_industry/source_retail/source_housing",
+      "new_variable_metadata": "Расширенный перечень",
+      "new_source_namespace": "ext"
+    },
+    {
+      "name": "Исходные",
+      "purpose": "legacy lineage only, not duplicate observations",
+      "source_namespace": "legacy"
+    },
+    {
+      "name": "Годовые данные",
+      "purpose": "base annual long",
+      "columns": [
+        "record_id",
+        "domain",
+        "variable",
+        "year",
+        "period_kind",
+        "reference_start",
+        "reference_end",
+        "value",
+        "unit",
+        "source_id",
+        "source_location",
+        "status",
+        "population",
+        "note"
+      ],
+      "source_namespace": "base"
+    },
+    {
+      "name": "Новые годовые данные",
+      "purpose": "expanded annual long",
+      "columns": [
+        "record_id",
+        "domain",
+        "variable",
+        "year",
+        "period_kind",
+        "reference_start",
+        "reference_end",
+        "value",
+        "unit",
+        "source_id",
+        "source_location",
+        "status",
+        "population",
+        "note"
+      ],
+      "source_namespace": "ext"
+    },
+    {
+      "name": "Опросы",
+      "purpose": "survey aggregates long; no microdata",
+      "columns": [
+        "record_id",
+        "domain",
+        "variable",
+        "year",
+        "period_kind",
+        "field_start",
+        "field_end",
+        "value",
+        "unit",
+        "denominator",
+        "n_base",
+        "n_analyzed",
+        "source_id",
+        "source_location",
+        "field_note",
+        "status"
+      ],
+      "source_namespace": "base"
+    },
+    {
+      "name": "2026",
+      "purpose": "legacy operational separate",
+      "source_namespace": "legacy"
+    },
+    {
+      "name": "Новые срезы 2026",
+      "purpose": "expanded operational separate; period and basis",
+      "source_namespace": "ext",
+      "variable_override": {
+        "inv_amount": "vologda-4289253b0004:ext-op:inv_amount",
+        "inv_index": "vologda-4289253b0004:ext-op:inv_index"
+      }
+    },
+    {
+      "name": "Показатели и источники",
+      "purpose": "legacy registry and descriptors"
+    },
+    {
+      "name": "Метаданные",
+      "purpose": "base registry and descriptors"
+    },
+    {
+      "name": "Расширенный перечень",
+      "purpose": "expanded variable metadata"
+    },
+    {
+      "name": "Источники расширения",
+      "purpose": "expanded registry"
+    },
+    {
+      "name": "Анализ",
+      "purpose": "derived display; not independent input"
+    },
+    {
+      "name": "Сопоставление",
+      "purpose": "derived display; not independent input"
+    },
+    {
+      "name": "Описание",
+      "purpose": "limitations"
+    },
+    {
+      "name": "Описание расширения",
+      "purpose": "limitations"
+    }
+  ],
+  "limits": {
+    "holdout": "NONE_APPROVED; workbook inspected; confirm on genuinely unused future/independent data",
+    "N": 12,
+    "K": 3,
+    "max_cycles": 2,
+    "max_retries": 2,
+    "max_parallel": 1,
+    "statistical_family_rule": "Holm for registered confirmatory families, BH exploratory only when assumptions justified; no naive p-values for dependent time series",
+    "variable_candidates": "preapprove blocks, universe, matching, method registry, computational and token budget before comparisons"
+  },
+  "source_uid_rule": "dataset_id + namespace + original_code (explicit registry row); distinct publication version and origin_group must be reviewed",
+  "missing_policy": "null/absence != zero; explicit source dash = zero only if documented; no automatic imputation"
+}
