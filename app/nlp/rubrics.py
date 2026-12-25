@@ -1,6 +1,9 @@
 from __future__ import annotations
 
+import re
 from dataclasses import dataclass
+
+_WORD = r"0-9a-zа-яё"
 
 
 @dataclass(frozen=True)
@@ -20,9 +23,9 @@ RUBRICS: tuple[Rubric, ...] = (
         decree_indicators=(1,),
         is_kpi=True,
         prototype_text=(
-            "Доверие граждан к власти, деятельность губернатора, правительства региона, "
-            "исполнительных органов, оценка эффективности управления, открытость власти, "
-            "обращения граждан и качество государственного управления."
+            "Оценка работы губернатора, правительства области и органов власти: "
+            "доверие жителей, кадровые назначения, отчёты чиновников, обращения граждан "
+            "и качество государственного управления. Не происшествия и не выплаты участникам СВО."
         ),
         keywords=(
             "губернатор", "правительств", "администрац", "власт", "довери", "чиновник",
@@ -35,8 +38,9 @@ RUBRICS: tuple[Rubric, ...] = (
         decree_indicators=(2, 3, 4),
         is_kpi=True,
         prototype_text=(
-            "Демография, рождаемость, смертность, продолжительность жизни, здравоохранение, "
-            "поликлиники, больницы, врачи, лекарства, диспансеризация и доступность медицинской помощи."
+            "Рождаемость, смертность, продолжительность жизни и работа медицины: "
+            "поликлиники, больницы, врачи, лекарства, диспансеризация и доступность лечения. "
+            "Плановая работа здравоохранения, без криминала и угроз взрыва."
         ),
         keywords=(
             "рождаем", "смертн", "демограф", "здравоохран", "больниц", "поликлиник",
@@ -49,8 +53,8 @@ RUBRICS: tuple[Rubric, ...] = (
         decree_indicators=(5, 18),
         is_kpi=True,
         prototype_text=(
-            "Доходы населения, заработная плата, пенсии, бедность, прожиточный минимум, "
-            "социальная поддержка малоимущих, стоимость жизни и уровень бедности."
+            "Зарплаты, пенсии, пособия, прожиточный минимум, уровень бедности "
+            "и доходы семей. Социальная поддержка малоимущих, без сообщений о кражах и мошенничестве."
         ),
         keywords=(
             "доход", "зарплат", "заработн", "пенси", "бедност", "прожиточн",
@@ -63,8 +67,8 @@ RUBRICS: tuple[Rubric, ...] = (
         decree_indicators=(6,),
         is_kpi=True,
         prototype_text=(
-            "Физическая культура и спорт, массовый спорт, спортивные школы, стадионы, "
-            "соревнования, ГТО и вовлечение жителей в занятия спортом."
+            "Массовый спорт, тренировки, стадионы, спортивные школы, ГТО, матчи и соревнования. "
+            "Новости о занятиях физкультурой, без дорожных аварий."
         ),
         keywords=("спорт", "физкультур", "стадион", "гто", "соревнован", "чемпионат", "тренир"),
     ),
@@ -74,10 +78,14 @@ RUBRICS: tuple[Rubric, ...] = (
         decree_indicators=(7,),
         is_kpi=True,
         prototype_text=(
-            "Поддержка участников специальной военной операции и их семей, выплаты, "
-            "реабилитация ветеранов СВО, гуманитарная помощь и меры социальной поддержки военнослужащих."
+            "Меры поддержки участников специальной военной операции и их семей: выплаты, "
+            "медали, реабилитация ветеранов боевых действий, помощь мобилизованным и контрактникам, "
+            "гуманитарные грузы бойцам. Только тексты, где прямо говорится о СВО или ветеранах боевых действий."
         ),
-        keywords=("сво", "военнослуж", "ветеран", "мобилиз", "участник сво", "боец", "гуманитарн"),
+        keywords=(
+            "участник сво", "ветеран сво", "боец сво", "мобилизован", "контрактник",
+            "защитник отечеств", "ветеран боев", "специальн военн",
+        ),
     ),
     Rubric(
         code="education_talent",
@@ -85,10 +93,10 @@ RUBRICS: tuple[Rubric, ...] = (
         decree_indicators=(8, 9),
         is_kpi=True,
         prototype_text=(
-            "Образование, школы, колледжи, вузы, учителя, успеваемость, выявление и поддержка "
-            "талантов детей и молодёжи, олимпиады и дополнительное образование."
+            "Школы, колледжи, вузы, учителя, уроки, олимпиады и поддержка талантливых детей. "
+            "Учебные занятия и профилактические уроки для школьников, включая занятия о безопасности."
         ),
-        keywords=("школ", "образован", "учител", "вуз", "колледж", "ученик", "олимпиад", "талант", "студент"),
+        keywords=("школ", "образован", "учител", "вуз", "колледж", "ученик", "олимпиад", "талант", "студент", "школьник"),
     ),
     Rubric(
         code="volunteering_upbringing",
@@ -96,8 +104,8 @@ RUBRICS: tuple[Rubric, ...] = (
         decree_indicators=(10, 11),
         is_kpi=True,
         prototype_text=(
-            "Добровольчество, волонтёрство, воспитание, патриотическое воспитание, "
-            "молодёжная политика, наставничество и общественные инициативы."
+            "Волонтёры, добровольческие акции, наставничество, патриотическое воспитание "
+            "и молодёжные общественные инициативы. Не выплаты участникам СВО и не криминальные сводки."
         ),
         keywords=("волонт", "доброволь", "воспитан", "патриот", "наставнич", "молодежн политик"),
     ),
@@ -107,8 +115,8 @@ RUBRICS: tuple[Rubric, ...] = (
         decree_indicators=(12, 13, 14),
         is_kpi=True,
         prototype_text=(
-            "Жильё, строительство домов, расселение аварийного жилья, ЖКХ, коммунальные услуги, "
-            "благоустройство дворов, городская среда, отопление, вода и капитальный ремонт."
+            "Строительство жилья, расселение аварийных домов, капремонт, отопление, вода, "
+            "управляющие компании, благоустройство дворов и городская среда. Плановые работы ЖКХ, без пожаров и ЧС."
         ),
         keywords=(
             "жиль", "строител", "новострой", "аварийн жил", "жкх", "коммунал",
@@ -121,8 +129,8 @@ RUBRICS: tuple[Rubric, ...] = (
         decree_indicators=(15, 16),
         is_kpi=True,
         prototype_text=(
-            "Дороги, ремонт дорог, общественный транспорт, автобусы, маршруты, "
-            "транспортная доступность и качество дорожной сети."
+            "Ремонт дорог, асфальт, качество дорожной сети, расписание автобусов, маршруты "
+            "и работа общественного транспорта. Плановое содержание дорог и перевозок, без ДТП и гибели людей."
         ),
         keywords=("дорог", "асфальт", "транспорт", "автобус", "маршрут", "троллейбус", "трамва", "пробк"),
     ),
@@ -132,8 +140,8 @@ RUBRICS: tuple[Rubric, ...] = (
         decree_indicators=(17,),
         is_kpi=True,
         prototype_text=(
-            "Экология, окружающая среда, загрязнение воздуха и воды, отходы, свалки, "
-            "выбросы, охрана природы и экологическое благополучие региона."
+            "Загрязнение воздуха и воды, свалки, отходы, выбросы, очистные сооружения "
+            "и охрана природы. Экологические программы региона, без оперативных сводок о пожарах."
         ),
         keywords=("эколог", "загрязн", "свалк", "отход", "выброс", "очистн", "природ", "воздух"),
     ),
@@ -143,8 +151,8 @@ RUBRICS: tuple[Rubric, ...] = (
         decree_indicators=(19, 20),
         is_kpi=True,
         prototype_text=(
-            "Инвестиции, экономика региона, промышленность, малое и среднее предпринимательство, "
-            "бизнес, рабочие места, налоговые поступления и экономический рост."
+            "Инвестиционные проекты, промышленность, заводы, налоги, рабочие места "
+            "и поддержка малого и среднего бизнеса. Экономика региона, без банковского мошенничества."
         ),
         keywords=("инвест", "экономик", "промышлен", "мсп", "бизнес", "предпринимат", "завод", "налог"),
     ),
@@ -154,8 +162,8 @@ RUBRICS: tuple[Rubric, ...] = (
         decree_indicators=(21,),
         is_kpi=True,
         prototype_text=(
-            "Цифровая зрелость, цифровизация госуслуг, электронные сервисы, интернет, "
-            "связь, информационные системы и цифровая трансформация региона."
+            "Цифровизация госуслуг, порталы, электронные сервисы, связь, интернет и информационные системы региона. "
+            "Развитие цифровой инфраструктуры, без телефонного и банковского мошенничества."
         ),
         keywords=("цифров", "госуслуг", "интернет", "связь", "онлайн", "портал", "информацион систем"),
     ),
@@ -165,10 +173,13 @@ RUBRICS: tuple[Rubric, ...] = (
         decree_indicators=(),
         is_kpi=False,
         prototype_text=(
-            "Происшествия, чрезвычайные ситуации, пожары, ДТП, аварии, преступления, "
-            "криминал, спасательные работы и оперативные сводки без оценки KPI."
+            "Оперативные происшествия: ДТП, наезды, гибель людей, пожары, взрывы, минирование, "
+            "эвакуация, паводок, кражи, грабежи, мошенники, задержания полицией, уголовные дела и приговоры суда."
         ),
-        keywords=("дтп", "пожар", "чс", "авар", "преступ", "криминал", "убийств", "краж", "взрыв", "происшеств"),
+        keywords=(
+            "дтп", "пожар", "чс", "авария", "аварии", "аварию", "преступ", "криминал", "убийств", "краж", "взрыв",
+            "происшеств", "мошенник", "аферист", "заминир", "погиб", "сбил", "наехал", "столкнул",
+        ),
     ),
     Rubric(
         code="weather_other",
@@ -176,8 +187,8 @@ RUBRICS: tuple[Rubric, ...] = (
         decree_indicators=(),
         is_kpi=False,
         prototype_text=(
-            "Погода, бытовые новости, культура повседневности, праздники, объявления "
-            "и прочие сообщения, не относящиеся к показателям эффективности власти."
+            "Прогноз погоды, снег, дождь, мороз, бытовые объявления, афиша, праздники "
+            "и культурные заметки, которые не описывают KPI власти, происшествия или поддержку участников СВО."
         ),
         keywords=("погод", "снег", "дожд", "мороз", "ветер", "праздник", "афиш", "быт", "выходн"),
     ),
@@ -185,8 +196,19 @@ RUBRICS: tuple[Rubric, ...] = (
 
 EMPTY_RUBRIC = "Не указана"
 DEFAULT_BACKGROUND = "Погода, быт и прочие новости"
+SVO_RUBRIC = "Поддержка участников СВО"
+INCIDENT_RUBRIC = "Происшествия, ЧС и криминал"
 RUBRIC_BY_NAME = {item.name: item for item in RUBRICS}
 RUBRIC_NAMES = tuple(item.name for item in RUBRICS)
+RUBRIC_INDEX = {item.name: index for index, item in enumerate(RUBRICS)}
+
+_PREVENTION_CUES = ("как защитить", "защитить лес", "профилактик", "меры безопасности", "урок безопасности")
+_EDUCATION_CUES = ("школьник", "школ", "ученик", "учител", "урок", "заняти", "студент")
+_HARD_INCIDENT_MARKERS = (
+    "дтп", "погиб", "заминир", "мошенник", "аферист", "убийств", "краж", "грабеж", "грабёж",
+    "столкнул", "сбил", "наехал", "под колес", "загорел", "взрыв", "эвакуац", "паводок",
+    "суд приговорил", "полиция задержала", "следственный комитет",
+)
 
 
 def decree_indicator_coverage() -> set[int]:
@@ -196,15 +218,107 @@ def decree_indicator_coverage() -> set[int]:
     return covered
 
 
+def _normalize(text: str) -> str:
+    return (text or "").strip().lower().replace("ё", "е")
+
+
+def _has_short_token(blob: str, token: str) -> bool:
+    return re.search(rf"(?<![{_WORD}]){re.escape(token)}(?![{_WORD}])", blob) is not None
+
+
+def _contains(blob: str, marker: str) -> bool:
+    marker = marker.replace("ё", "е")
+    if marker == "ветер":
+        return re.search(rf"(?<![{_WORD}])ветер(?!ан)", blob) is not None
+    if " " in marker or len(marker) >= 4:
+        return re.search(rf"(?<![{_WORD}]){re.escape(marker)}", blob) is not None
+    return _has_short_token(blob, marker)
+
+
+def has_svo_anchor(text: str) -> bool:
+    blob = _normalize(text)
+    if not blob:
+        return False
+    if _has_short_token(blob, "сво"):
+        return True
+    if "специальн" in blob and "военн" in blob:
+        return True
+    if "участник" in blob and ("боев" in blob and "действ" in blob):
+        return True
+    if "защитник" in blob and "отечеств" in blob:
+        return True
+    if "мобилизован" in blob or "контрактник" in blob:
+        return True
+    if "гуманитарн" in blob and any(token in blob for token in ("фронт", "бойц", "донбасс")):
+        return True
+    if "ветеран" in blob and "боев" in blob:
+        return True
+    if "бойц" in blob and any(token in blob for token in ("фронт", "военн", "донбасс")):
+        return True
+    return False
+
+
+def has_incident_priority(text: str) -> bool:
+    blob = _normalize(text)
+    if not blob:
+        return False
+    markers = (
+        "дтп", "авария", "аварии", "аварию", "столкнул", "сбил", "наехал", "погиб", "пожар", "загорел",
+        "убийств", "краж", "грабеж", "грабёж", "мошенник", "аферист", "заминир",
+        "эвакуац", "уголовн", "взрыв", "паводок", "чс", "происшеств",
+        "суд приговорил", "полиция задержала", "следственный комитет",
+        "под колесами",
+    )
+    hit = any(_contains(blob, marker) for marker in markers)
+    if "лишил" in blob and any(token in blob for token in ("сумм", "денег", "рубл")):
+        hit = True
+    if "прокуратур" in blob and any(token in blob for token in ("проверк", "дело")):
+        hit = True
+    if not hit:
+        return False
+    prevention = any(cue in blob for cue in _PREVENTION_CUES)
+    education = any(cue in blob for cue in _EDUCATION_CUES)
+    hard = any(_contains(blob, marker) for marker in _HARD_INCIDENT_MARKERS)
+    if prevention and education and not hard:
+        return False
+    return True
+
+
+def apply_domain_guards_to_scores(scores, text: str):
+    import numpy as np
+
+    guarded = np.asarray(scores, dtype=float).copy()
+    svo_idx = RUBRIC_INDEX[SVO_RUBRIC]
+    incident_idx = RUBRIC_INDEX[INCIDENT_RUBRIC]
+    if not has_svo_anchor(text):
+        guarded[svo_idx] = -1e9
+    if has_incident_priority(text):
+        guarded[incident_idx] = float(np.max(guarded)) + 0.25
+    return guarded
+
+
 def classify_rubric_by_keywords(text: str) -> tuple[str, float]:
-    blob = (text or "").strip().lower()
+    blob = _normalize(text)
     if not blob:
         return EMPTY_RUBRIC, 0.0
+    if has_incident_priority(blob):
+        return INCIDENT_RUBRIC, 0.9
     best_name = DEFAULT_BACKGROUND
     best_hits = 0
     best_is_kpi = True
+    svo_ok = has_svo_anchor(blob)
+    prevention = any(cue in blob for cue in _PREVENTION_CUES) and any(cue in blob for cue in _EDUCATION_CUES)
     for rubric in RUBRICS:
-        hits = sum(1 for keyword in rubric.keywords if keyword in blob)
+        if rubric.name == SVO_RUBRIC and not svo_ok:
+            continue
+        hits = 0
+        for keyword in rubric.keywords:
+            if prevention and rubric.name == INCIDENT_RUBRIC and keyword in {"пожар", "чс"}:
+                continue
+            if _contains(blob, keyword):
+                hits += 1
+        if rubric.name == SVO_RUBRIC and svo_ok:
+            hits = max(hits, 1)
         better = hits > best_hits or (hits == best_hits and hits > 0 and best_is_kpi and not rubric.is_kpi)
         if better:
             best_hits = hits
@@ -217,9 +331,25 @@ def classify_rubric_by_keywords(text: str) -> tuple[str, float]:
 
 
 def keyword_boosts(text: str) -> list[float]:
-    blob = (text or "").lower()
+    blob = _normalize(text)
     boosts = []
+    svo_ok = has_svo_anchor(blob)
+    incident = has_incident_priority(blob)
+    prevention = any(cue in blob for cue in _PREVENTION_CUES) and any(cue in blob for cue in _EDUCATION_CUES)
     for rubric in RUBRICS:
-        hits = sum(1 for keyword in rubric.keywords if keyword in blob)
-        boosts.append(min(0.18, 0.06 * hits))
+        if rubric.name == SVO_RUBRIC and not svo_ok:
+            boosts.append(0.0)
+            continue
+        hits = 0
+        for keyword in rubric.keywords:
+            if prevention and rubric.name == INCIDENT_RUBRIC and keyword in {"пожар", "чс"}:
+                continue
+            if _contains(blob, keyword):
+                hits += 1
+        boost = min(0.18, 0.06 * hits)
+        if rubric.name == INCIDENT_RUBRIC and incident:
+            boost = max(boost, 0.35)
+        if rubric.name == SVO_RUBRIC and svo_ok:
+            boost = max(boost, 0.12)
+        boosts.append(boost)
     return boosts

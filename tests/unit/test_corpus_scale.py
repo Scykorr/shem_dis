@@ -42,6 +42,12 @@ def test_postgres_ddl_partitioning_and_slice_query():
     assert "PARTITION BY RANGE (published_month)" in sql
     assert "JSONB" in sql
     assert "corpus_media_frequency_monthly" in sql
+    assert "LEFT JOIN LATERAL" in sql
+    from app.corpus.store import POSTGRES_NLP_UPSERT_SQL
+    assert "ON CONFLICT (publication_id, model_version) DO UPDATE SET" in POSTGRES_NLP_UPSERT_SQL
+    assert "rubric_confidence = EXCLUDED.rubric_confidence" in POSTGRES_NLP_UPSERT_SQL
+    assert "sentiment_confidence = EXCLUDED.sentiment_confidence" in POSTGRES_NLP_UPSERT_SQL
+    assert "target_entities = EXCLUDED.target_entities" in POSTGRES_NLP_UPSERT_SQL
     region_sql = postgres_region_partition_sql("vologda")
     month_sql = postgres_month_partition_sql("vologda", "2024-01")
     assert "FOR VALUES IN ('vologda')" in region_sql
@@ -64,7 +70,7 @@ def test_rule_nlp_separates_general_sentiment_and_target_mention(tmp_path):
     result = preprocess_region(store, region_id="vologda", target_keywords=["губернатор"])
     assert result["processed"] == 2
     rows = store.list_publications("vologda")
-    anns = {item["publication_id"]: item for item in store.list_nlp_annotations([r["publication_id"] for r in rows], "rule-based-v1")}
+    anns = {item["publication_id"]: item for item in store.list_nlp_annotations([r["publication_id"] for r in rows], "rule-based-v2")}
     fire = next(row for row in rows if "Пожар" in (row["title"] or ""))
     gov = next(row for row in rows if "Губернатор" in (row["title"] or ""))
     assert anns[fire["publication_id"]]["general_sentiment"] == "NEGATIVE"

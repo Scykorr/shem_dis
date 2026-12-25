@@ -54,9 +54,10 @@ def preprocess_region(
             annotations = backend.predict_batch(texts, target_keywords=keywords)
         else:
             annotations = [backend.annotate(text, target_keywords=keywords) for text in texts]
+        payload = []
         for row, annotation in zip(batch, annotations):
             rubric = annotation.get("rubric") or EMPTY_RUBRIC
-            store.save_nlp_annotation(
+            payload.append(
                 {
                     "annotation_id": new_id("NLP"),
                     "publication_id": row["publication_id"],
@@ -71,7 +72,12 @@ def preprocess_region(
                     "processed_at": utcnow(),
                 }
             )
-            processed += 1
+        if hasattr(store, "save_nlp_annotations_batch"):
+            processed += store.save_nlp_annotations_batch(payload)
+        else:
+            for item in payload:
+                store.save_nlp_annotation(item)
+                processed += 1
     return {
         "region_id": region_id,
         "processed": processed,

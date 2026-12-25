@@ -89,7 +89,13 @@ SELECT
     COUNT(*) AS publications_count,
     COUNT(DISTINCT COALESCE(p.story_id, p.publication_id)) AS unique_stories_count
 FROM corpus_publications p
-LEFT JOIN corpus_nlp_annotations a ON a.publication_id = p.publication_id
+LEFT JOIN LATERAL (
+    SELECT rubric, general_sentiment
+    FROM corpus_nlp_annotations ann
+    WHERE ann.publication_id = p.publication_id
+    ORDER BY ann.processed_at DESC
+    LIMIT 1
+) a ON TRUE
 GROUP BY 1, 2, 3, 4;
 
 CREATE UNIQUE INDEX IF NOT EXISTS idx_corpus_media_frequency_monthly

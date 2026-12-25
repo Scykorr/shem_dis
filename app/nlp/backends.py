@@ -1,11 +1,20 @@
 from __future__ import annotations
 
+import os
 from typing import Any, Protocol
 
-from app.nlp.rubrics import RUBRICS, classify_rubric_by_keywords, keyword_boosts
+from app.nlp.rubrics import (
+    EMPTY_RUBRIC,
+    RUBRICS,
+    apply_domain_guards_to_scores,
+    classify_rubric_by_keywords,
+    keyword_boosts,
+)
 
 POSITIVE = ("рост", "успех", "поддерж", "улучш", "открыл", "побед")
 NEGATIVE = ("пожар", "авар", "кризис", "протест", "смерт", "обвал", "скандал")
+DEFAULT_SENTIMENT_MODEL = "blanchefort/rubert-base-cased-sentiment"
+DEFAULT_RUBRIC_MODEL = "intfloat/multilingual-e5-base"
 
 
 class NlpBackend(Protocol):
@@ -28,8 +37,17 @@ def _target_entities(text: str, target_keywords: list[str]) -> list[str]:
     return [key for key in target_keywords if key and key.lower() in blob]
 
 
+def uses_e5_prefixes(model_name: str) -> bool:
+    return "e5" in (model_name or "").lower()
+
+
+def e5_prefixed_texts(texts: list[str], *, query: bool) -> list[str]:
+    prefix = "query: " if query else "passage: "
+    return [prefix + (text or "") for text in texts]
+
+
 class RuleBasedBackend:
-    model_version = "rule-based-v1"
+    model_version = "rule-based-v2"
 
     def annotate(self, text: str, *, target_keywords: list[str]) -> dict[str, Any]:
         rubric, confidence = classify_rubric_by_keywords(text)
@@ -71,7 +89,7 @@ def score_rubric_embeddings(text_embeddings, prototype_embeddings, texts: list[s
     for index, text in enumerate(texts):
         scores = sims[index].astype(float)
         boosts = np.asarray(keyword_boosts(text), dtype=float)
-        boosted = scores + boosts
+        boosted = apply_domain_guards_to_scores(scores + boosts, text)
         best = int(np.argmax(boosted))
         raw = float(boosted[best])
         confidence = max(0.0, min(1.0, (raw + 1.0) / 2.0))
@@ -85,16 +103,20 @@ class HuggingFaceBackend:
     def __init__(
         self,
         *,
-        sentiment_model: str = "blanchefort/rubert-base-cased-sentiment",
-        rubric_model: str = "cointegrated/rubert-tiny2",
+        sentiment_model: str | None = None,
+        rubric_model: str | None = None,
     ):
         try:
             import torch
             from transformers import AutoModel, AutoTokenizer, pipeline
         except ImportError as exc:
             raise RuntimeError("Для GPU NLP установите extra: pip install -e .[nlp]") from exc
+        sentiment_model = sentiment_model or os.environ.get("MAHD_SENTIMENT_MODEL") or DEFAULT_SENTIMENT_MODEL
+        rubric_model = rubric_model or os.environ.get("MAHD_RUBRIC_MODEL") or DEFAULT_RUBRIC_MODEL
         self._torch = torch
         self.device = torch.device("cuda" if torch.cuda.is_available() else "cpu")
+        self.sentiment_model = sentiment_model
+        self.rubric_model = rubric_model
         self.model_version = f"hf:{sentiment_model}+{rubric_model}"
         self._sentiment = pipeline(
             "sentiment-analysis",
@@ -102,34 +124,48 @@ class HuggingFaceBackend:
             device=0 if self.device.type == "cuda" else -1,
         )
         self._tokenizer = AutoTokenizer.from_pretrained(rubric_model)
-        self._embed = AutoModel.from_pretrained(rubric_model).to(self.device)
+        model_kwargs = {}
+        if self.device.type == "cuda":
+            model_kwargs["torch_dtype"] = torch.float16
+        self._embed = AutoModel.from_pretrained(rubric_model, **model_kwargs).to(self.device)
         self._embed.eval()
-        self._prototype_embeddings = self._encode_texts([item.prototype_text for item in RUBRICS])
+        self._prototype_embeddings = self._encode_texts(
+            [item.prototype_text for item in RUBRICS],
+            query=False,
+        )
 
-    def _encode_texts(self, texts: list[str]):
-        import numpy as np
+    def prepare_embed_texts(self, texts: list[str], *, query: bool) -> list[str]:
+        if uses_e5_prefixes(self.rubric_model):
+            return e5_prefixed_texts(texts, query=query)
+        return [text or "" for text in texts]
 
+    def _encode_texts(self, texts: list[str], *, query: bool):
         torch = self._torch
+        prepared = self.prepare_embed_texts(texts, query=query)
         encoded = self._tokenizer(
-            texts,
+            prepared,
             padding=True,
             truncation=True,
             max_length=256,
             return_tensors="pt",
         )
         encoded = {key: value.to(self.device) for key, value in encoded.items()}
-        with torch.no_grad():
-            output = self._embed(**encoded)
+        with torch.inference_mode():
+            if self.device.type == "cuda":
+                with torch.autocast(device_type="cuda", dtype=torch.float16):
+                    output = self._embed(**encoded)
+            else:
+                output = self._embed(**encoded)
         hidden = output.last_hidden_state
         mask = encoded["attention_mask"].unsqueeze(-1)
         summed = (hidden * mask).sum(dim=1)
         counts = mask.sum(dim=1).clamp(min=1)
         pooled = summed / counts
-        return l2_normalize(pooled.detach().cpu().numpy())
+        return l2_normalize(pooled.detach().float().cpu().numpy())
 
     def predict_batch(self, texts: list[str], *, target_keywords: list[str]) -> list[dict[str, Any]]:
         safe_texts = [text or "" for text in texts]
-        embeddings = self._encode_texts(safe_texts) if safe_texts else []
+        embeddings = self._encode_texts(safe_texts, query=True) if safe_texts else []
         rubric_rows = score_rubric_embeddings(embeddings, self._prototype_embeddings, safe_texts) if safe_texts else []
         sentiments = self._sentiment([text[:512] for text in safe_texts], batch_size=min(32, max(1, len(safe_texts))))
         results = []
@@ -145,7 +181,7 @@ class HuggingFaceBackend:
             rubric = rubric_row["rubric"]
             confidence = rubric_row["rubric_confidence"]
             if not text.strip():
-                rubric, confidence = "Не указана", 0.0
+                rubric, confidence = EMPTY_RUBRIC, 0.0
             results.append(
                 {
                     "rubric": rubric,

@@ -22,14 +22,18 @@ def materialize_corpus_slice(
     region_name: str,
     date_from: str | None = None,
     date_to: str | None = None,
-    model_version: str = "rule-based-v1",
+    model_version: str | None = None,
     work_dir: Path,
 ) -> dict[str, Any]:
     rows = store.list_publications(region_id, date_from=date_from, date_to=date_to)
-    annotations = {
-        item["publication_id"]: item
-        for item in store.list_nlp_annotations([row["publication_id"] for row in rows], model_version)
-    }
+    publication_ids = [row["publication_id"] for row in rows]
+    if model_version:
+        loaded = store.list_nlp_annotations(publication_ids, model_version)
+    elif hasattr(store, "list_latest_nlp_annotations"):
+        loaded = store.list_latest_nlp_annotations(publication_ids)
+    else:
+        loaded = store.list_nlp_annotations(publication_ids, "rule-based-v2")
+    annotations = {item["publication_id"]: item for item in loaded}
     work_dir.mkdir(parents=True, exist_ok=True)
     csv_path = work_dir / f"{region_id}_slice.csv"
     with csv_path.open("w", encoding="utf-8", newline="") as fh:

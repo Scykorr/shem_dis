@@ -113,7 +113,13 @@ def cmd_corpus_preprocess(args: argparse.Namespace) -> None:
     from app.nlp.pipeline import preprocess_region
 
     store = _corpus_store(args)
-    result = preprocess_region(store, region_id=args.region_id, backend_kind=args.backend, force=args.force)
+    result = preprocess_region(
+        store,
+        region_id=args.region_id,
+        backend_kind=args.backend,
+        force=args.force,
+        batch_size=args.batch_size,
+    )
     print(json.dumps(result, ensure_ascii=False, indent=2))
 
 
@@ -144,6 +150,7 @@ def cmd_corpus_run(args: argparse.Namespace) -> None:
         region_name=(project.get("passport") or {}).get("scope", {}).get("region") or args.region_id,
         date_from=args.date_from,
         date_to=args.date_to,
+        model_version=args.model_version,
         work_dir=settings.data_dir / "corpus_slices",
     )
     orch = Orchestrator(db, audit, settings.data_dir)
@@ -186,6 +193,7 @@ def main() -> None:
     prep.add_argument("--region-id", required=True)
     prep.add_argument("--backend", default="rule", choices=["rule", "hf"])
     prep.add_argument("--force", action="store_true", help="Пересчитать уже размеченные публикации")
+    prep.add_argument("--batch-size", type=int, default=64, help="Размер батча инференса и записи в БД")
     prep.add_argument("--sqlite", default=None)
     prep.add_argument("--database-url", default=None)
     corpus_run = sub.add_parser("corpus-run", help="Запустить MAHD по срезу корпуса")
@@ -201,6 +209,7 @@ def main() -> None:
     corpus_run.add_argument("--sqlite", default=None)
     corpus_run.add_argument("--database-url", default=None)
     corpus_run.add_argument("--analyze", action="store_true")
+    corpus_run.add_argument("--model-version", default=None, help="Версия NLP; по умолчанию берётся последняя разметка")
     args = parser.parse_args()
     if args.cmd == "demo":
         cmd_demo(args)

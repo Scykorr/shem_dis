@@ -22,8 +22,71 @@ class CorpusStore(Protocol):
         date_to: str | None = None,
     ) -> list[dict[str, Any]]: ...
     def save_nlp_annotation(self, row: dict[str, Any]) -> None: ...
+    def save_nlp_annotations_batch(self, rows: list[dict[str, Any]]) -> int: ...
     def list_nlp_annotations(self, publication_ids: list[str], model_version: str) -> list[dict[str, Any]]: ...
+    def list_latest_nlp_annotations(self, publication_ids: list[str]) -> list[dict[str, Any]]: ...
     def save_a03_coding(self, row: dict[str, Any]) -> None: ...
+
+
+SQLITE_NLP_UPSERT_SQL = """
+INSERT INTO corpus_nlp_annotations(
+    annotation_id, publication_id, model_version, rubric, rubric_confidence,
+    general_sentiment, sentiment_confidence, mentions_target, target_entities_json, processed_at
+) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+ON CONFLICT(publication_id, model_version) DO UPDATE SET
+    rubric = excluded.rubric,
+    rubric_confidence = excluded.rubric_confidence,
+    general_sentiment = excluded.general_sentiment,
+    sentiment_confidence = excluded.sentiment_confidence,
+    mentions_target = excluded.mentions_target,
+    target_entities_json = excluded.target_entities_json,
+    processed_at = excluded.processed_at
+"""
+
+POSTGRES_NLP_UPSERT_SQL = """
+INSERT INTO corpus_nlp_annotations(
+    annotation_id, publication_id, region_id, model_version, rubric, rubric_confidence,
+    general_sentiment, sentiment_confidence, mentions_target, target_entities, processed_at
+) VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s::jsonb, NOW())
+ON CONFLICT (publication_id, model_version) DO UPDATE SET
+    rubric = EXCLUDED.rubric,
+    rubric_confidence = EXCLUDED.rubric_confidence,
+    general_sentiment = EXCLUDED.general_sentiment,
+    sentiment_confidence = EXCLUDED.sentiment_confidence,
+    mentions_target = EXCLUDED.mentions_target,
+    target_entities = EXCLUDED.target_entities,
+    processed_at = NOW()
+"""
+
+
+def _sqlite_nlp_params(row: dict[str, Any]) -> tuple[Any, ...]:
+    return (
+        row["annotation_id"],
+        row["publication_id"],
+        row["model_version"],
+        row.get("rubric"),
+        row.get("rubric_confidence"),
+        row.get("general_sentiment"),
+        row.get("sentiment_confidence"),
+        1 if row.get("mentions_target") else 0,
+        json.dumps(row.get("target_entities") or [], ensure_ascii=False),
+        row.get("processed_at") or utcnow(),
+    )
+
+
+def _postgres_nlp_params(row: dict[str, Any]) -> tuple[Any, ...]:
+    return (
+        row["annotation_id"],
+        row["publication_id"],
+        row.get("region_id") or "",
+        row["model_version"],
+        row.get("rubric"),
+        row.get("rubric_confidence"),
+        row.get("general_sentiment"),
+        row.get("sentiment_confidence"),
+        bool(row.get("mentions_target")),
+        json.dumps(row.get("target_entities") or [], ensure_ascii=False),
+    )
 
 
 class SqliteCorpusStore:
@@ -105,27 +168,22 @@ class SqliteCorpusStore:
         return result
 
     def save_nlp_annotation(self, row: dict[str, Any]) -> None:
-        with self.connect() as conn:
-            conn.execute(
-                """
-                INSERT OR REPLACE INTO corpus_nlp_annotations(
-                    annotation_id, publication_id, model_version, rubric, rubric_confidence,
-                    general_sentiment, sentiment_confidence, mentions_target, target_entities_json, processed_at
-                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
-                """,
-                (
-                    row["annotation_id"],
-                    row["publication_id"],
-                    row["model_version"],
-                    row.get("rubric"),
-                    row.get("rubric_confidence"),
-                    row.get("general_sentiment"),
-                    row.get("sentiment_confidence"),
-                    1 if row.get("mentions_target") else 0,
-                    json.dumps(row.get("target_entities") or [], ensure_ascii=False),
-                    row.get("processed_at") or utcnow(),
-                ),
-            )
+        self.save_nlp_annotations_batch([row])
+
+    def save_nlp_annotations_batch(self, rows: list[dict[str, Any]]) -> int:
+        if not rows:
+            return 0
+        conn = self.connect()
+        try:
+            conn.execute("BEGIN")
+            conn.executemany(SQLITE_NLP_UPSERT_SQL, [_sqlite_nlp_params(row) for row in rows])
+            conn.execute("COMMIT")
+        except Exception:
+            conn.execute("ROLLBACK")
+            raise
+        finally:
+            conn.close()
+        return len(rows)
 
     def list_nlp_annotations(self, publication_ids: list[str], model_version: str) -> list[dict[str, Any]]:
         if not publication_ids:
@@ -136,13 +194,32 @@ class SqliteCorpusStore:
                 f"SELECT * FROM corpus_nlp_annotations WHERE model_version = ? AND publication_id IN ({placeholders})",
                 [model_version, *publication_ids],
             ).fetchall()
-        result = []
+        return [_decode_sqlite_annotation(row) for row in rows]
+
+    def list_latest_nlp_annotations(self, publication_ids: list[str]) -> list[dict[str, Any]]:
+        if not publication_ids:
+            return []
+        placeholders = ",".join("?" for _ in publication_ids)
+        with self.connect() as conn:
+            rows = conn.execute(
+                f"""
+                SELECT a.* FROM corpus_nlp_annotations a
+                JOIN (
+                    SELECT publication_id, MAX(processed_at) AS processed_at
+                    FROM corpus_nlp_annotations
+                    WHERE publication_id IN ({placeholders})
+                    GROUP BY publication_id
+                ) latest
+                  ON a.publication_id = latest.publication_id
+                 AND a.processed_at = latest.processed_at
+                """,
+                publication_ids,
+            ).fetchall()
+        latest: dict[str, dict[str, Any]] = {}
         for row in rows:
-            item = dict(row)
-            item["mentions_target"] = bool(item["mentions_target"])
-            item["target_entities"] = json.loads(item.pop("target_entities_json") or "[]")
-            result.append(item)
-        return result
+            item = _decode_sqlite_annotation(row)
+            latest[item["publication_id"]] = item
+        return list(latest.values())
 
     def save_a03_coding(self, row: dict[str, Any]) -> None:
         with self.connect() as conn:
@@ -182,6 +259,34 @@ class PostgresCorpusStore:
     def init_schema(self) -> None:
         with self._connect() as conn:
             conn.execute(postgres_schema_sql())
+            conn.execute("DROP MATERIALIZED VIEW IF EXISTS corpus_media_frequency_monthly")
+            conn.execute(
+                """
+                CREATE MATERIALIZED VIEW corpus_media_frequency_monthly AS
+                SELECT
+                    p.region_id,
+                    p.published_month,
+                    COALESCE(a.rubric, p.rubric_source, 'Не указана') AS rubric,
+                    COALESCE(a.general_sentiment, 'UNASSIGNED') AS general_sentiment,
+                    COUNT(*) AS publications_count,
+                    COUNT(DISTINCT COALESCE(p.story_id, p.publication_id)) AS unique_stories_count
+                FROM corpus_publications p
+                LEFT JOIN LATERAL (
+                    SELECT rubric, general_sentiment
+                    FROM corpus_nlp_annotations ann
+                    WHERE ann.publication_id = p.publication_id
+                    ORDER BY ann.processed_at DESC
+                    LIMIT 1
+                ) a ON TRUE
+                GROUP BY 1, 2, 3, 4
+                """
+            )
+            conn.execute(
+                """
+                CREATE UNIQUE INDEX IF NOT EXISTS idx_corpus_media_frequency_monthly
+                    ON corpus_media_frequency_monthly (region_id, published_month, rubric, general_sentiment)
+                """
+            )
             conn.commit()
 
     def upsert_region(self, region_id: str, name: str) -> None:
@@ -255,33 +360,16 @@ class PostgresCorpusStore:
         return result
 
     def save_nlp_annotation(self, row: dict[str, Any]) -> None:
+        self.save_nlp_annotations_batch([row])
+
+    def save_nlp_annotations_batch(self, rows: list[dict[str, Any]]) -> int:
+        if not rows:
+            return 0
         with self._connect() as conn:
-            conn.execute(
-                """
-                INSERT INTO corpus_nlp_annotations(
-                    annotation_id, publication_id, region_id, model_version, rubric, rubric_confidence,
-                    general_sentiment, sentiment_confidence, mentions_target, target_entities, processed_at
-                ) VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s::jsonb, NOW())
-                ON CONFLICT (publication_id, model_version) DO UPDATE SET
-                    rubric = EXCLUDED.rubric,
-                    general_sentiment = EXCLUDED.general_sentiment,
-                    mentions_target = EXCLUDED.mentions_target,
-                    processed_at = NOW()
-                """,
-                (
-                    row["annotation_id"],
-                    row["publication_id"],
-                    row.get("region_id") or "",
-                    row["model_version"],
-                    row.get("rubric"),
-                    row.get("rubric_confidence"),
-                    row.get("general_sentiment"),
-                    row.get("sentiment_confidence"),
-                    bool(row.get("mentions_target")),
-                    json.dumps(row.get("target_entities") or [], ensure_ascii=False),
-                ),
-            )
+            with conn.cursor() as cur:
+                cur.executemany(POSTGRES_NLP_UPSERT_SQL, [_postgres_nlp_params(row) for row in rows])
             conn.commit()
+        return len(rows)
 
     def list_nlp_annotations(self, publication_ids: list[str], model_version: str) -> list[dict[str, Any]]:
         if not publication_ids:
@@ -290,6 +378,27 @@ class PostgresCorpusStore:
             cur = conn.execute(
                 "SELECT * FROM corpus_nlp_annotations WHERE model_version = %s AND publication_id = ANY(%s)",
                 (model_version, publication_ids),
+            )
+            names = [item.name for item in cur.description]
+            result = []
+            for row in cur.fetchall():
+                item = dict(zip(names, row))
+                item["target_entities"] = item.get("target_entities") or []
+                result.append(item)
+            return result
+
+    def list_latest_nlp_annotations(self, publication_ids: list[str]) -> list[dict[str, Any]]:
+        if not publication_ids:
+            return []
+        with self._connect() as conn:
+            cur = conn.execute(
+                """
+                SELECT DISTINCT ON (publication_id) *
+                FROM corpus_nlp_annotations
+                WHERE publication_id = ANY(%s)
+                ORDER BY publication_id, processed_at DESC
+                """,
+                (publication_ids,),
             )
             names = [item.name for item in cur.description]
             result = []
@@ -322,6 +431,13 @@ class PostgresCorpusStore:
                 ),
             )
             conn.commit()
+
+
+def _decode_sqlite_annotation(row: sqlite3.Row) -> dict[str, Any]:
+    item = dict(row)
+    item["mentions_target"] = bool(item["mentions_target"])
+    item["target_entities"] = json.loads(item.pop("target_entities_json") or "[]")
+    return item
 
 
 def open_corpus_store(*, sqlite_path: Path | None = None, database_url: str | None = None) -> SqliteCorpusStore | PostgresCorpusStore:
