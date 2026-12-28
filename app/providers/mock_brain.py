@@ -238,6 +238,7 @@ def _a03(envelope: dict[str, Any]) -> dict[str, Any]:
                 "evidence_id": item["evidence_id"],
                 "origin_group": item["origin_group"],
                 "theme": "учебная тема",
+                "rubric": "Погода, быт и прочие новости",
                 "target": envelope["passport"]["question"],
                 "tone": "AMBIGUOUS",
                 "locator": item["locator"],

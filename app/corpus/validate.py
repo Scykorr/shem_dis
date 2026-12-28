@@ -82,14 +82,79 @@ def build_validation_sample(
     }
 
 
+def _metrics_for(pairs: list[dict[str, Any]], true_key: str, pred_key: str) -> dict[str, Any]:
+    usable = [
+        item
+        for item in pairs
+        if str(item.get(true_key) or "").strip() and str(item.get(pred_key) or "").strip()
+    ]
+    y_true = [str(item.get(true_key) or "") for item in usable]
+    y_pred = [str(item.get(pred_key) or "") for item in usable]
+    if not usable:
+        return {
+            "accuracy": 0.0,
+            "macro_f1": 0.0,
+            "weighted_f1": 0.0,
+            "cohens_kappa": 0.0,
+            "confusion_matrix": {},
+            "n": 0,
+        }
+    return classification_metrics(y_true, y_pred)
+
+
 def compare_stage_labels(pairs: list[dict[str, Any]]) -> dict[str, Any]:
-    y_true = [str(item.get("stage1") or "") for item in pairs]
-    y_pred = [str(item.get("stage2") or "") for item in pairs]
-    metrics = classification_metrics(y_true, y_pred) if pairs else {
-        "accuracy": 0.0,
-        "macro_f1": 0.0,
-        "weighted_f1": 0.0,
-        "cohens_kappa": 0.0,
-        "n": 0,
+    tone_pairs = []
+    rubric_pairs = []
+    legacy = []
+    for item in pairs:
+        if item.get("stage1") is not None or item.get("stage2") is not None:
+            legacy.append(item)
+        tone_pairs.append(
+            {
+                "truth": item.get("a03_tone") or item.get("stage2_tone") or item.get("tone"),
+                "pred": item.get("stage1_tone") or item.get("general_sentiment") or item.get("stage1"),
+            }
+        )
+        rubric_pairs.append(
+            {
+                "truth": item.get("a03_rubric") or item.get("rubric") or item.get("stage2_rubric"),
+                "pred": item.get("stage1_rubric") or item.get("stage1_rubric_name"),
+            }
+        )
+    tone = _metrics_for(tone_pairs, "truth", "pred")
+    rubric = _metrics_for(rubric_pairs, "truth", "pred")
+    payload: dict[str, Any] = {
+        "tone": tone,
+        "rubric": rubric,
+        "n": max(tone["n"], rubric["n"], len(pairs)),
     }
-    return metrics
+    if legacy and tone["n"] == 0 and rubric["n"] == 0:
+        y_true = [str(item.get("stage1") or "") for item in legacy]
+        y_pred = [str(item.get("stage2") or "") for item in legacy]
+        payload.update(classification_metrics(y_true, y_pred) if legacy else {"n": 0})
+    elif tone["n"]:
+        payload.update({key: tone[key] for key in ("accuracy", "macro_f1", "weighted_f1", "cohens_kappa")})
+    return payload
+
+
+def pair_validation_rows(
+    sample: list[dict[str, Any]],
+    coding: list[dict[str, Any]],
+) -> list[dict[str, Any]]:
+    by_id = {str(item.get("publication_id") or item.get("evidence_id") or ""): item for item in sample}
+    pairs = []
+    for row in coding:
+        evidence_id = str(row.get("evidence_id") or "")
+        locator = str(row.get("locator") or "")
+        stage1 = by_id.get(locator) or by_id.get(evidence_id) or {}
+        pairs.append(
+            {
+                "evidence_id": evidence_id,
+                "stage1_tone": stage1.get("general_sentiment"),
+                "a03_tone": row.get("tone"),
+                "stage1_rubric": stage1.get("rubric"),
+                "a03_rubric": row.get("rubric"),
+                "theme": row.get("theme"),
+            }
+        )
+    return pairs

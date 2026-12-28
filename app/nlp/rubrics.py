@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import re
 from dataclasses import dataclass
+from typing import Any
 
 _WORD = r"0-9a-zа-яё"
 
@@ -30,6 +31,7 @@ RUBRICS: tuple[Rubric, ...] = (
         keywords=(
             "губернатор", "правительств", "администрац", "власт", "довери", "чиновник",
             "исполнительн", "госуправлен", "обращен", "региональн власт",
+            "выбор", "голосован", "избират", "избирком",
         ),
     ),
     Rubric(
@@ -179,6 +181,7 @@ RUBRICS: tuple[Rubric, ...] = (
         keywords=(
             "дтп", "пожар", "чс", "авария", "аварии", "аварию", "преступ", "криминал", "убийств", "краж", "взрыв",
             "происшеств", "мошенник", "аферист", "заминир", "погиб", "сбил", "наехал", "столкнул",
+            "мошенничеств", "расстрел",
         ),
     ),
     Rubric(
@@ -229,6 +232,7 @@ _TITLE_INCIDENT_PATTERNS = (
     re.compile(r"сообщени\w*\s+о\s+минирован"),
     re.compile(r"мошенник"),
     re.compile(r"аферист"),
+    re.compile(r"мошенничеств"),
     re.compile(r"лишил\w*.{0,40}(сумм|денег|рубл)"),
     re.compile(r"пропал\w*\s+без\s+вести"),
     re.compile(r"поиск\w*\s+пропавш"),
@@ -239,6 +243,15 @@ _TITLE_INCIDENT_PATTERNS = (
     re.compile(r"(?<![0-9a-zа-яё])пожар(?!н)"),
     re.compile(r"(?<![0-9a-zа-яё])взрыв"),
     re.compile(r"паводок"),
+    re.compile(r"арест"),
+    re.compile(r"арестован"),
+    re.compile(r"задержан"),
+    re.compile(r"уголовн"),
+    re.compile(r"возбуд\w*\s+дел"),
+    re.compile(r"расстрел"),
+    re.compile(r"обстрел"),
+    re.compile(r"приговор"),
+    re.compile(r"осужден"),
 )
 _LEAD_INCIDENT_PATTERNS = (
     re.compile(r"(?<![0-9a-zа-яё])дтп(?![0-9a-zа-яё])"),
@@ -253,9 +266,17 @@ _LEAD_INCIDENT_PATTERNS = (
     re.compile(r"сообщени\w*\s+о\s+минирован"),
     re.compile(r"мошенник"),
     re.compile(r"аферист"),
+    re.compile(r"мошенничеств"),
     re.compile(r"лишил\w*.{0,40}(сумм|денег|рубл)"),
     re.compile(r"пропал\w*\s+без\s+вести"),
     re.compile(r"поиск\w*\s+пропавш"),
+    re.compile(r"арест"),
+    re.compile(r"арестован"),
+    re.compile(r"задержан"),
+    re.compile(r"уголовн"),
+    re.compile(r"возбуд\w*\s+дел"),
+    re.compile(r"расстрел"),
+    re.compile(r"обстрел"),
 )
 _MISSING_PERSON_NAME = re.compile(r"ищут\s+[А-ЯЁ][а-яё]+\s+[А-ЯЁ][а-яё]+")
 _HARD_TITLE_EVENT = (
@@ -264,7 +285,10 @@ _HARD_TITLE_EVENT = (
     re.compile(r"заминир"),
     re.compile(r"лжеминир"),
     re.compile(r"мошенник"),
+    re.compile(r"мошенничеств"),
     re.compile(r"пропал\w*\s+без\s+вести"),
+    re.compile(r"арест"),
+    re.compile(r"расстрел"),
 )
 _SVO_PATTERNS = (
     re.compile(r"(?<![0-9a-zа-яё])сво(?![0-9a-zа-яё])"),
@@ -276,6 +300,39 @@ _SVO_PATTERNS = (
     re.compile(r"мобилизованн"),
     re.compile(r"фонд\w*\s+[«\"„]?защитники\s+отечества"),
 )
+_SVO_SUPPORT_CUES = (
+    "участ",
+    "ветеран",
+    "боец",
+    "бойц",
+    "мобилиз",
+    "контрактник",
+    "защитник отечеств",
+    "поддерж",
+    "помощ",
+    "выплат",
+    "льгот",
+    "реабилитац",
+    "семь",
+    "медал",
+    "награ",
+    "памятн знак",
+    "гуманитар",
+    "груз",
+    "зона сво",
+    "военной операц",
+    "спецоперац",
+    "военнослужащ",
+)
+_ELECTION_PATTERNS = (
+    re.compile(r"(?<![0-9a-zа-яё])выбор"),
+    re.compile(r"голосован"),
+    re.compile(r"избират"),
+    re.compile(r"избирком"),
+    re.compile(r"бюллетен"),
+    re.compile(r"кандидат\w*\s+в\s+депутат"),
+)
+TRUST_RUBRIC = "Доверие к власти и управление"
 
 
 def decree_indicator_coverage() -> set[int]:
@@ -319,10 +376,21 @@ def has_svo_anchor(text: str) -> bool:
     raw = text or ""
     if not raw.strip():
         return False
-    if re.search(r"\bСВО\b", raw):
-        return True
     blob = _normalize(raw)
-    return any(pattern.search(blob) for pattern in _SVO_PATTERNS)
+    mentioned = bool(re.search(r"\bСВО\b", raw)) or any(pattern.search(blob) for pattern in _SVO_PATTERNS)
+    if not mentioned:
+        return False
+    return any(cue in blob for cue in _SVO_SUPPORT_CUES)
+
+
+def has_election_priority(text: str, title: str | None = None) -> bool:
+    title_text, lead, _combined = split_title_and_lead(text, title)
+    scope = _normalize(f"{title_text} {lead}")
+    if not scope.strip():
+        return False
+    if has_incident_priority(text, title=title):
+        return False
+    return _matches_any(scope, _ELECTION_PATTERNS)
 
 
 def _matches_any(blob: str, patterns: tuple[re.Pattern[str], ...]) -> bool:
@@ -368,6 +436,11 @@ def apply_domain_guards_to_scores(scores, text: str, title: str | None = None):
         guarded[svo_idx] = -1e9
     if has_incident_priority(text, title=title):
         guarded[incident_idx] = float(np.max(guarded)) + 0.25
+    if has_election_priority(text, title=title):
+        trust_idx = RUBRIC_INDEX[TRUST_RUBRIC]
+        guarded[trust_idx] = float(np.max(guarded)) + 0.2
+        digital_idx = RUBRIC_INDEX["Цифровая зрелость и цифровизация"]
+        guarded[digital_idx] = min(float(guarded[digital_idx]), float(guarded[trust_idx]) - 0.4)
     return guarded
 
 
@@ -378,6 +451,8 @@ def classify_rubric_by_keywords(text: str, title: str | None = None) -> tuple[st
         return EMPTY_RUBRIC, 0.0
     if has_incident_priority(text, title=title):
         return INCIDENT_RUBRIC, 0.9
+    if has_election_priority(text, title=title):
+        return TRUST_RUBRIC, 0.86
     best_name = DEFAULT_BACKGROUND
     best_hits = 0
     best_is_kpi = True
@@ -407,12 +482,39 @@ def classify_rubric_by_keywords(text: str, title: str | None = None) -> tuple[st
     return best_name, confidence
 
 
+def canonical_rubric(value: Any) -> str | None:
+    text = str(value or "").strip()
+    if not text:
+        return None
+    if text in RUBRIC_BY_NAME:
+        return text
+    folded = text.lower().replace("ё", "е")
+    for name in RUBRIC_NAMES:
+        if name.lower().replace("ё", "е") == folded:
+            return name
+    return None
+
+
+def snap_a03_coding_rubrics(parsed: dict[str, Any]) -> dict[str, Any]:
+    output = parsed.get("output") if isinstance(parsed, dict) else None
+    if not isinstance(output, dict):
+        return parsed
+    for row in output.get("coding") or []:
+        if not isinstance(row, dict):
+            continue
+        current = canonical_rubric(row.get("rubric")) or canonical_rubric(row.get("theme"))
+        if current:
+            row["rubric"] = current
+    return parsed
+
+
 def keyword_boosts(text: str, title: str | None = None) -> list[float]:
     title_text, lead, combined = split_title_and_lead(text, title)
     blob = _normalize(combined)
     boosts = []
     svo_ok = has_svo_anchor(combined)
     incident = has_incident_priority(text, title=title)
+    election = has_election_priority(text, title=title)
     prevention = _title_excluded(_normalize(title_text))
     incident_scope = _normalize(f"{title_text} {lead}")
     for rubric in RUBRICS:
@@ -431,5 +533,9 @@ def keyword_boosts(text: str, title: str | None = None) -> list[float]:
             boost = max(boost, 0.35)
         if rubric.name == SVO_RUBRIC and svo_ok:
             boost = max(boost, 0.12)
+        if rubric.name == TRUST_RUBRIC and election:
+            boost = max(boost, 0.3)
+        if rubric.name == "Цифровая зрелость и цифровизация" and election:
+            boost = 0.0
         boosts.append(boost)
     return boosts

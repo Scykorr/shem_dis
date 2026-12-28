@@ -177,6 +177,7 @@ def cmd_corpus_run(args: argparse.Namespace) -> None:
     if args.analyze:
         payload["analysis"] = orch.run_analysis(run["run_id"])
     print(json.dumps(payload, ensure_ascii=False, indent=2, default=str))
+    return payload
 
 
 def cmd_corpus_validate(args: argparse.Namespace) -> None:
@@ -206,6 +207,8 @@ def cmd_corpus_validate(args: argparse.Namespace) -> None:
     if args.analyze:
         if not args.project_id:
             raise SystemExit("Для --analyze нужен --project-id")
+        from app.corpus.validate import pair_validation_rows
+
         run_args = argparse.Namespace(
             project_id=args.project_id,
             region_id=args.region_id,
@@ -226,7 +229,15 @@ def cmd_corpus_validate(args: argparse.Namespace) -> None:
             model_version=sample["model_version"],
             publication_ids=[item["publication_id"] for item in sample["sample"]],
         )
-        cmd_corpus_run(run_args)
+        run_payload = cmd_corpus_run(run_args) or {}
+        a03 = ((run_payload.get("analysis") or {}).get("A03") or {})
+        parsed = a03.get("output") or {}
+        coding = ((parsed.get("output") or {}).get("coding") or []) if isinstance(parsed, dict) else []
+        pairs = pair_validation_rows(sample["sample"], coding)
+        payload["metrics"] = compare_stage_labels(pairs)
+        payload["run_id"] = run_payload.get("run_id")
+        payload["coded"] = len(coding)
+        print(json.dumps({"validation_metrics": payload["metrics"], "coded": payload["coded"], "run_id": payload["run_id"]}, ensure_ascii=False, indent=2))
         return
     payload["sample_ids"] = [item["publication_id"] for item in sample["sample"]]
     print(json.dumps(payload, ensure_ascii=False, indent=2, default=str))

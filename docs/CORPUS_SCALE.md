@@ -48,22 +48,25 @@ Stage 1 относит каждую публикацию к одной из 14 �
 
 При `--backend hf` рубрика выбирается по косинусной близости эмбеддингов `intfloat/multilingual-e5-base` к описаниям рубрик. Перед кодированием к описаниям добавляется префикс `passage: `, к текстам публикаций — `query: `. На CUDA модель работает в `float16` / `autocast`. Модель можно сменить через конструктор или `MAHD_RUBRIC_MODEL`; `model_version` включает имя эмбеддера.
 
-Поверх семантического сходства действуют доменные правила редакции `r2`:
-- «Поддержка участников СВО» допускается только при явном якоре: `\bСВО\b`, `спецоперац`, специальная военная операция, участник/ветеран СВО, зона СВО, мобилизованные, фонд «Защитники Отечества». Культурные, исторические и партийные тексты без этих якорей в рубрику не попадают.
-- `has_incident_priority` смотрит заголовок и только однозначные события в первых 250 символах лида. Случайные упоминания пожара, суда, полиции, уголовного дела или штрафа в теле статьи приоритет не включают. Профилактические уроки, отчёты УМВД, гуманитарные грузы и лесные доходы не форсируются в «Происшествия». Минирование и поиски пропавших относятся к происшествиям.
+Поверх семантического сходства действуют доменные правила редакции `r3`:
+- «Поддержка участников СВО» допускается только если есть якорь СВО и признак поддержки: участник, ветеран, семья, выплата, медаль, гуманитарный груз, зона СВО. Одно упоминание СВО без поддержки рубрику не открывает.
+- `has_incident_priority` смотрит заголовок и однозначные события в первых 250 символах лида, включая аресты, уголовные дела о мошенничестве и расстрел транспорта. Случайные упоминания в теле статьи приоритет не включают. Профилактические уроки, отчёты УМВД, гуманитарные грузы и лесные доходы не форсируются в «Происшествия».
+- Выборы, голосование и избирком в заголовке или лиде относятся к «Доверие к власти и управление», а не к «Цифровая зрелость и цифровизация».
 
-`model_version` для `--backend hf` имеет вид `hf:blanchefort/rubert-base-cased-sentiment+intfloat/multilingual-e5-base+r2`. Старые версии `rubert-tiny2` и `e5` без `+r2` сохраняются рядом.
+Модель тональности Stage 1 по умолчанию — `seara/rubert-tiny2-russian-sentiment`. На срезе A03 из 137 строк она дала accuracy 0,635, macro F1 0,427, weighted F1 0,633 и κ 0,151 против текущего `blanchefort/rubert-base-cased-sentiment` (0,372 / 0,277 / 0,446 / 0,006) и не пометила NEGATIVE ни одну из 7 новостей о поддержке СВО. Сравнение шло с `target_tone` A03, а не с отдельной разметкой общей тональности. Модель можно сменить через `MAHD_SENTIMENT_MODEL`.
+
+`model_version` для `--backend hf` имеет вид `hf:seara/rubert-tiny2-russian-sentiment+intfloat/multilingual-e5-base+r3`. Старые версии `blanchefort`, `rubert-tiny2`, `e5` и `+r2` сохраняются рядом.
 
 `corpus-run` и `corpus-validate` по умолчанию читают последнюю аннотацию публикации. `--model-version` фиксирует конкретную версию.
 
 ## Стратифицированная проверка A03
 
 ```powershell
-python -m app.cli corpus-validate --region-id vologda --sample-size 400 --model-version "hf:blanchefort/rubert-base-cased-sentiment+intfloat/multilingual-e5-base+r2" --database-url $env:DATABASE_URL
-python -m app.cli corpus-validate --project-id <ID> --region-id vologda --sample-size 400 --model-version "hf:blanchefort/rubert-base-cased-sentiment+intfloat/multilingual-e5-base+r2" --provider LOCAL --base-url http://127.0.0.1:11434/v1 --model qwen3-14b-q5 --prompt-profile full --analyze --database-url $env:DATABASE_URL
+python -m app.cli corpus-validate --region-id vologda --sample-size 400 --model-version "hf:seara/rubert-tiny2-russian-sentiment+intfloat/multilingual-e5-base+r3" --database-url $env:DATABASE_URL
+python -m app.cli corpus-validate --project-id <ID> --region-id vologda --sample-size 400 --model-version "hf:seara/rubert-tiny2-russian-sentiment+intfloat/multilingual-e5-base+r3" --provider LOCAL --base-url http://127.0.0.1:11434/v1 --model qwen3-14b-q5 --prompt-profile full --analyze --database-url $env:DATABASE_URL
 ```
 
-Без `--model-version` выбирается самая частая последняя `model_version` среди аннотаций региона. `--analyze` запускает targeted A03 на 400 публикациях через локальный Ollama; `num_ctx=24576`, `max_output_tokens=8192`, `prompt_profile=full`, `packet_limit=40`, reasoning не отключается.
+Без `--model-version` выбирается самая частая последняя `model_version` среди аннотаций региона. `--analyze` запускает targeted A03 на 400 публикациях через локальный Ollama; `num_ctx=24576`, `max_output_tokens=8192`, `prompt_profile=full`, `packet_limit=40`, reasoning не отключается. После A03 команда печатает отдельные `accuracy`, `macro F1`, `weighted F1`, `Cohen's κ` и матрицу ошибок по тональности и по 14 рубрикам. A03 обязан вернуть `rubric` из закрытого списка Указа № 1014.
 
 ## Прогон по срезу корпуса
 

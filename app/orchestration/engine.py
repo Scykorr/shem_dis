@@ -9,6 +9,7 @@ from app.agents.contracts import ContractLibrary
 from app.agents.registry import HypothesisRegistry
 from app.agents.validator import (
     ApplicationValidationError,
+    normalize_agent_output,
     pin_envelope_ids,
     validate_input_access,
     validate_output_application,
@@ -595,6 +596,7 @@ class Orchestrator:
             output["corpus_limits"] = limits
             merged["output"] = output
         pin_envelope_ids(target_envelope, merged)
+        normalize_agent_output(target_envelope, merged)
         self.library.validate("A03", "output", merged)
         validate_output_application(self.library, target_envelope, merged)
         if scale_meta:

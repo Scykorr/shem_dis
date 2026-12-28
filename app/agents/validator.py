@@ -135,6 +135,10 @@ def normalize_agent_output(envelope: dict[str, Any], parsed: dict[str, Any]) -> 
 
     if isinstance(parsed.get("output"), (dict, list)):
         rewrite(parsed["output"])
+    if envelope.get("agent_id") == "A03":
+        from app.nlp.rubrics import snap_a03_coding_rubrics
+
+        snap_a03_coding_rubrics(parsed)
     return parsed
 
 
@@ -329,4 +333,18 @@ def validate_output_application(
                 + ("" if len(missing) <= 20 else f" и ещё {len(missing) - 20}")
                 + ". tone только POSITIVE, NEGATIVE, NEUTRAL или AMBIGUOUS.",
                 "CODING",
+            )
+        from app.nlp.rubrics import RUBRIC_NAMES
+
+        allowed_rubrics = set(RUBRIC_NAMES)
+        bad_rubric = [
+            str(item.get("evidence_id") or "")
+            for item in output.get("coding") or []
+            if item.get("rubric") not in allowed_rubrics
+        ]
+        if bad_rubric:
+            raise ApplicationValidationError(
+                "A03 должен вернуть rubric из 14 рубрик Указа № 1014. Некорректный rubric для: "
+                + ", ".join(bad_rubric[:20]),
+                "RUBRIC",
             )

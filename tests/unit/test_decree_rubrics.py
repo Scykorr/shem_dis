@@ -201,16 +201,77 @@ def test_incident_priority_is_title_scoped_and_covers_regressions():
     assert has_incident_priority("Как защитить лес от пожара теперь знают школьники из Вытегры") is False
 
 
-def test_hf_model_version_includes_r2_ruleset():
+def test_r3_closes_fraud_election_and_bare_svo_leaks():
+    from app.nlp.rubrics import has_svo_anchor
+
+    backend = RuleBasedBackend()
+    fraud = backend.annotate(
+        "Суд арестовал обвиняемого по уголовному делу о мошенничестве",
+        target_keywords=["губернатор"],
+        title="Суд арестовал обвиняемого по уголовному делу о мошенничестве",
+    )
+    assert fraud["rubric"] == "Происшествия, ЧС и криминал"
+    shooting = backend.annotate(
+        "Неизвестные устроили расстрел пассажирского транспорта",
+        target_keywords=["губернатор"],
+        title="Расстрел транспорта в Вологде",
+    )
+    assert shooting["rubric"] == "Происшествия, ЧС и криминал"
+    election = backend.annotate(
+        "В регионе началось голосование на выборах депутатов",
+        target_keywords=["губернатор"],
+        title="Началось голосование на выборах",
+    )
+    assert election["rubric"] == "Доверие к власти и управление"
+    assert has_svo_anchor("В сводке дня коротко упомянули СВО среди прочих тем") is False
+    bare = backend.annotate(
+        "В сводке дня коротко упомянули СВО среди прочих тем",
+        target_keywords=["губернатор"],
+        title="Сводка дня",
+    )
+    assert bare["rubric"] != "Поддержка участников СВО"
+    support = backend.annotate(
+        "Семьям участников СВО назначили дополнительные выплаты",
+        target_keywords=["губернатор"],
+        title="Семьям участников СВО назначили выплаты",
+    )
+    assert support["rubric"] == "Поддержка участников СВО"
+
+
+def test_a03_schema_requires_closed_rubric_and_validation_splits_metrics():
+    from app.agents.contracts import ContractLibrary
+    from app.corpus.validate import compare_stage_labels, pair_validation_rows
+    from app.nlp.rubrics import RUBRIC_NAMES, snap_a03_coding_rubrics
+
+    schema = ContractLibrary().schema("A03", "output")
+    coding = schema["properties"]["output"]["anyOf"][0]["properties"]["coding"]["items"]
+    assert "rubric" in coding["required"]
+    assert coding["properties"]["rubric"]["enum"] == list(RUBRIC_NAMES)
+    snapped = snap_a03_coding_rubrics(
+        {"output": {"coding": [{"theme": "Доверие к власти и управление", "rubric": "доверие к власти и управление"}]}}
+    )
+    assert snapped["output"]["coding"][0]["rubric"] == "Доверие к власти и управление"
+    pairs = pair_validation_rows(
+        [{"publication_id": "P1", "general_sentiment": "POSITIVE", "rubric": "Поддержка участников СВО"}],
+        [{"evidence_id": "E-1", "locator": "P1", "tone": "POSITIVE", "rubric": "Поддержка участников СВО", "theme": "встреча"}],
+    )
+    metrics = compare_stage_labels(pairs)
+    assert metrics["tone"]["accuracy"] == 1.0
+    assert metrics["rubric"]["accuracy"] == 1.0
+    assert metrics["rubric"]["cohens_kappa"] == 1.0
+    assert "confusion_matrix" in metrics["tone"]
+
+
+def test_hf_model_version_includes_r3_ruleset():
     from app.nlp.backends import RULESET_VERSION
     from app.nlp.hf_backend import HuggingFaceBackend
 
     backend = HuggingFaceBackend.__new__(HuggingFaceBackend)
     backend.model_version = (
-        "hf:blanchefort/rubert-base-cased-sentiment+intfloat/multilingual-e5-base+" + RULESET_VERSION
+        "hf:seara/rubert-tiny2-russian-sentiment+intfloat/multilingual-e5-base+" + RULESET_VERSION
     )
-    assert RULESET_VERSION == "r2"
-    assert backend.model_version.endswith("+r2")
+    assert RULESET_VERSION == "r3"
+    assert backend.model_version.endswith("+r3")
     assert "intfloat/multilingual-e5-base" in backend.model_version
 
 

@@ -249,6 +249,7 @@ def test_a03_batches_keep_all_articles_and_merge_validates():
                     "evidence_id": item["evidence_id"],
                     "origin_group": item["origin_group"],
                     "theme": "тема",
+                    "rubric": "Погода, быт и прочие новости",
                     "target": "адресат",
                     "tone": "NEUTRAL",
                     "locator": item["locator"],

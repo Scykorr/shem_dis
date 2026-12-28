@@ -13,9 +13,9 @@ from app.nlp.rubrics import (
 
 POSITIVE = ("рост", "успех", "поддерж", "улучш", "открыл", "побед")
 NEGATIVE = ("пожар", "авар", "кризис", "протест", "смерт", "обвал", "скандал")
-DEFAULT_SENTIMENT_MODEL = "blanchefort/rubert-base-cased-sentiment"
+DEFAULT_SENTIMENT_MODEL = "seara/rubert-tiny2-russian-sentiment"
 DEFAULT_RUBRIC_MODEL = "intfloat/multilingual-e5-base"
-RULESET_VERSION = "r2"
+RULESET_VERSION = "r3"
 
 
 class NlpBackend(Protocol):
