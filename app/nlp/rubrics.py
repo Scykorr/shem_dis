@@ -9,6 +9,7 @@ _WORD = r"0-9a-zа-яё"
 
 @dataclass(frozen=True)
 class Rubric:
+    id: str
     code: str
     name: str
     decree_indicators: tuple[int, ...]
@@ -17,8 +18,13 @@ class Rubric:
     keywords: tuple[str, ...]
 
 
+TAXONOMY_VERSION = "5.3-tax.2"
+UNCLASSIFIED = "UNCLASSIFIED"
+
+
 RUBRICS: tuple[Rubric, ...] = (
     Rubric(
+        id="R01",
         code="trust_governance",
         name="Доверие к власти и управление",
         decree_indicators=(1,),
@@ -35,6 +41,7 @@ RUBRICS: tuple[Rubric, ...] = (
         ),
     ),
     Rubric(
+        id="R02",
         code="demography_health",
         name="Демография и здравоохранение",
         decree_indicators=(2, 3, 4),
@@ -50,6 +57,7 @@ RUBRICS: tuple[Rubric, ...] = (
         ),
     ),
     Rubric(
+        id="R03",
         code="income_poverty",
         name="Доходы населения и бедность",
         decree_indicators=(5, 18),
@@ -64,6 +72,7 @@ RUBRICS: tuple[Rubric, ...] = (
         ),
     ),
     Rubric(
+        id="R04",
         code="sport",
         name="Физическая культура и спорт",
         decree_indicators=(6,),
@@ -75,6 +84,7 @@ RUBRICS: tuple[Rubric, ...] = (
         keywords=("спорт", "физкультур", "стадион", "гто", "соревнован", "чемпионат", "тренир"),
     ),
     Rubric(
+        id="R05",
         code="svo_support",
         name="Поддержка участников СВО",
         decree_indicators=(7,),
@@ -90,6 +100,7 @@ RUBRICS: tuple[Rubric, ...] = (
         ),
     ),
     Rubric(
+        id="R06",
         code="education_talent",
         name="Образование и таланты молодёжи",
         decree_indicators=(8, 9),
@@ -101,6 +112,7 @@ RUBRICS: tuple[Rubric, ...] = (
         keywords=("школ", "образован", "учител", "вуз", "колледж", "ученик", "олимпиад", "талант", "студент", "школьник"),
     ),
     Rubric(
+        id="R07",
         code="volunteering_upbringing",
         name="Добровольчество и воспитание",
         decree_indicators=(10, 11),
@@ -112,6 +124,7 @@ RUBRICS: tuple[Rubric, ...] = (
         keywords=("волонт", "доброволь", "воспитан", "патриот", "наставнич", "молодежн политик"),
     ),
     Rubric(
+        id="R08",
         code="housing_utilities",
         name="Жильё, строительство и среда (ЖКХ)",
         decree_indicators=(12, 13, 14),
@@ -126,6 +139,7 @@ RUBRICS: tuple[Rubric, ...] = (
         ),
     ),
     Rubric(
+        id="R09",
         code="roads_transport",
         name="Дороги и общественный транспорт",
         decree_indicators=(15, 16),
@@ -137,6 +151,7 @@ RUBRICS: tuple[Rubric, ...] = (
         keywords=("дорог", "асфальт", "транспорт", "автобус", "маршрут", "троллейбус", "трамва", "пробк"),
     ),
     Rubric(
+        id="R10",
         code="ecology",
         name="Экология и окружающая среда",
         decree_indicators=(17,),
@@ -148,6 +163,7 @@ RUBRICS: tuple[Rubric, ...] = (
         keywords=("эколог", "загрязн", "свалк", "отход", "выброс", "очистн", "природ", "воздух"),
     ),
     Rubric(
+        id="R11",
         code="investment_economy",
         name="Инвестиции, экономика и МСП",
         decree_indicators=(19, 20),
@@ -159,6 +175,7 @@ RUBRICS: tuple[Rubric, ...] = (
         keywords=("инвест", "экономик", "промышлен", "мсп", "бизнес", "предпринимат", "завод", "налог"),
     ),
     Rubric(
+        id="R12",
         code="digital",
         name="Цифровая зрелость и цифровизация",
         decree_indicators=(21,),
@@ -170,6 +187,7 @@ RUBRICS: tuple[Rubric, ...] = (
         keywords=("цифров", "госуслуг", "интернет", "связь", "онлайн", "портал", "информацион систем"),
     ),
     Rubric(
+        id="R13",
         code="incidents",
         name="Происшествия, ЧС и криминал",
         decree_indicators=(),
@@ -185,6 +203,7 @@ RUBRICS: tuple[Rubric, ...] = (
         ),
     ),
     Rubric(
+        id="R14",
         code="weather_other",
         name="Погода, быт и прочие новости",
         decree_indicators=(),
@@ -204,6 +223,35 @@ INCIDENT_RUBRIC = "Происшествия, ЧС и криминал"
 RUBRIC_BY_NAME = {item.name: item for item in RUBRICS}
 RUBRIC_NAMES = tuple(item.name for item in RUBRICS)
 RUBRIC_INDEX = {item.name: index for index, item in enumerate(RUBRICS)}
+RUBRIC_BY_ID = {item.id: item for item in RUBRICS}
+RUBRIC_BY_CODE = {item.code: item for item in RUBRICS}
+RUBRIC_IDS = tuple(item.id for item in RUBRICS)
+
+
+def rubric_id_for_name(name: str | None) -> str | None:
+    item = RUBRIC_BY_NAME.get(str(name or "").strip())
+    return item.id if item else None
+
+
+def rubric_name_for_id(rubric_id: str | None) -> str | None:
+    item = RUBRIC_BY_ID.get(str(rubric_id or "").strip())
+    return item.name if item else None
+
+
+def resolve_primary_rubric(value: Any, *, allow_unclassified: bool = True) -> str | None:
+    """Return canonical Russian name, or UNCLASSIFIED when allowed and value marks empty/failed text."""
+    text = str(value or "").strip()
+    if not text:
+        return UNCLASSIFIED if allow_unclassified else None
+    upper = text.upper().replace(" ", "_")
+    if upper in {UNCLASSIFIED, "EMPTY", "NONE", "NULL"}:
+        return UNCLASSIFIED if allow_unclassified else None
+    if text in RUBRIC_BY_ID:
+        return RUBRIC_BY_ID[text].name
+    if text in RUBRIC_BY_CODE:
+        return RUBRIC_BY_CODE[text].name
+    return canonical_rubric(text)
+
 
 LEAD_CHARS = 250
 _PREVENTION_CUES = ("как защитить", "защитить лес", "профилактик", "меры безопасности", "урок безопасности")
@@ -488,6 +536,10 @@ def canonical_rubric(value: Any) -> str | None:
         return None
     if text in RUBRIC_BY_NAME:
         return text
+    if text in RUBRIC_BY_ID:
+        return RUBRIC_BY_ID[text].name
+    if text in RUBRIC_BY_CODE:
+        return RUBRIC_BY_CODE[text].name
     folded = text.lower().replace("ё", "е")
     for name in RUBRIC_NAMES:
         if name.lower().replace("ё", "е") == folded:
@@ -502,9 +554,21 @@ def snap_a03_coding_rubrics(parsed: dict[str, Any]) -> dict[str, Any]:
     for row in output.get("coding") or []:
         if not isinstance(row, dict):
             continue
-        current = canonical_rubric(row.get("rubric")) or canonical_rubric(row.get("theme"))
+        current = canonical_rubric(row.get("rubric")) or canonical_rubric(row.get("theme")) or canonical_rubric(row.get("primary_rubric"))
         if current:
             row["rubric"] = current
+            row["primary_rubric"] = rubric_id_for_name(current) or row.get("primary_rubric")
+        elif not str(row.get("rubric") or "").strip():
+            row["primary_rubric"] = UNCLASSIFIED
+        secondary = row.get("rubric_ids")
+        if isinstance(secondary, list):
+            cleaned = []
+            for item in secondary:
+                name = canonical_rubric(item)
+                rid = rubric_id_for_name(name) if name else (str(item).strip().upper() if str(item).strip().upper() in RUBRIC_BY_ID else None)
+                if rid and rid != row.get("primary_rubric") and rid not in cleaned:
+                    cleaned.append(rid)
+            row["rubric_ids"] = cleaned
     return parsed
 
 

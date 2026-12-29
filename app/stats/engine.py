@@ -30,6 +30,23 @@ METHODS = {
     "time_series_diagnostics",
     "media_frequency",
     "annotation_validation",
+    "survey_share",
+    "survey_balance",
+    "survey_index",
+    "problem_priority",
+    "survey_group_compare",
+    "survey_polarization",
+    "survey_significance",
+    "survey_crosstab",
+    "survey_scale_diagnostics",
+    "index_analysis",
+    "anomaly_detection",
+    "regional_positioning",
+    "target_attainment",
+    "panel_analysis",
+    "media_agreement",
+    "integration_concordance",
+    "media_disproportion",
 }
 
 SCRIPT_HASH = sha256_text("mahd.stats.engine.v1")
@@ -94,15 +111,73 @@ class StatsEngine:
             elif method_id == "time_series_diagnostics":
                 result, n, warnings, status = self._ts_diag(data, params)
             elif method_id == "annotation_validation":
+                from app.corpus.validate import compare_stage_labels
                 from app.stats.validation import classification_metrics
 
                 pairs = params.get("pairs") or []
-                y_true = [str(item.get("stage1")) for item in pairs]
-                y_pred = [str(item.get("stage2")) for item in pairs]
-                result = classification_metrics(y_true, y_pred)
+                construct_fields = (
+                    "construct",
+                    "construct_a",
+                    "construct_b",
+                    "truth_construct",
+                    "pred_construct",
+                    "a03_tone",
+                    "stage1_tone",
+                    "stage2_tone",
+                    "target_tone",
+                    "general_sentiment",
+                    "a03_rubric",
+                    "stage1_rubric",
+                )
+                uses_constructs = any(
+                    key in params or any(isinstance(item, dict) and key in item for item in pairs)
+                    for key in construct_fields
+                )
+                if pairs and uses_constructs:
+                    result = compare_stage_labels(
+                        pairs,
+                        reference_kind=str(params.get("reference_kind") or "llm_reference"),
+                    )
+                else:
+                    y_true = [str(item.get("stage1")) for item in pairs]
+                    y_pred = [str(item.get("stage2")) for item in pairs]
+                    result = classification_metrics(y_true, y_pred)
                 n = len(pairs)
                 status = "SUCCEEDED" if pairs else "BLOCKED"
-                warnings = ["Сравнение general_sentiment Stage 1 и target_tone Stage 2 выполняется только на валидационной выборке."]
+                warnings = [
+                    "Сравнение general_sentiment Stage 1 и target_tone Stage 2 выполняется только на валидационной выборке.",
+                    "C44: при несовпадении конструктов возможна ложная дисагрегация; "
+                    "при наличии полей construct/stage*_tone в params предпочтителен compare_stage_labels.",
+                ]
+            elif method_id in {
+                "survey_share",
+                "survey_balance",
+                "survey_index",
+                "problem_priority",
+                "survey_group_compare",
+                "survey_polarization",
+                "survey_significance",
+                "survey_crosstab",
+                "survey_scale_diagnostics",
+            }:
+                from app.stats.survey_methods import run_survey_method
+
+                result, n, warnings, status = run_survey_method(method_id, data, params)
+            elif method_id in {
+                "index_analysis",
+                "anomaly_detection",
+                "regional_positioning",
+                "target_attainment",
+                "panel_analysis",
+                "media_agreement",
+                "integration_concordance",
+                "media_disproportion",
+            }:
+                from app.stats.extended_methods import run_extended_method
+
+                result, n, warnings, status = run_extended_method(
+                    method_id, data, params, partition_used=partition_used
+                )
             elif method_id == "media_frequency":
                 from app.stats.media_frequency import compute_media_frequency
 
@@ -478,15 +553,16 @@ class StatsEngine:
 
     def _multiplicity(self, params: dict[str, Any]):
         pvalues = [float(p) for p in params.get("p_values") or []]
-        method = params.get("method") or "holm"
+        raw_method = params.get("method") or "holm"
+        method = normalize_multiplicity_method(raw_method)
         if not pvalues:
             return {"reason": "нет p-значений"}, 0, ["корректировка не выполнена"], "BLOCKED"
         if method == "holm":
             adjusted = holm_adjust(pvalues)
         elif method == "bh":
-            adjusted = _bh_adjust(pvalues)
+            adjusted = bh_adjust(pvalues)
         else:
-            return {"reason": "неизвестный метод", "method": method}, len(pvalues), ["допустимы holm/bh"], "BLOCKED"
+            return {"reason": "неизвестный метод", "method": raw_method}, len(pvalues), ["допустимы holm/bh"], "BLOCKED"
         return {"method": method, "raw": pvalues, "adjusted": adjusted, "n": len(pvalues)}, len(pvalues), [], "SUCCEEDED"
 
     def _ts_diag(self, data: pd.DataFrame, params: dict[str, Any]):
@@ -501,7 +577,16 @@ class StatsEngine:
         return {"n": n, "lag1_autocorr": lag1, "trend_slope": trend, "note": "диагностика без причинной интерпретации"}, n, ["exploratory"], "SUCCEEDED"
 
 
-def _bh_adjust(pvalues: list[float]) -> list[float]:
+def normalize_multiplicity_method(method: Any) -> str | None:
+    key = str(method).strip().lower().replace("-", "_")
+    if key in {"holm"}:
+        return "holm"
+    if key in {"bh", "benjamini_hochberg"}:
+        return "bh"
+    return None
+
+
+def bh_adjust(pvalues: list[float]) -> list[float]:
     m = len(pvalues)
     order = np.argsort(pvalues)
     adjusted = [0.0] * m
@@ -513,6 +598,9 @@ def _bh_adjust(pvalues: list[float]) -> list[float]:
         adjusted[idx] = float(min(1.0, value))
         prev = adjusted[idx]
     return adjusted
+
+
+_bh_adjust = bh_adjust  # совместимость
 
 
 def holm_adjust(pvalues: list[float]) -> list[float]:

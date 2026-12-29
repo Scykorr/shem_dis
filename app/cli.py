@@ -244,7 +244,7 @@ def cmd_corpus_validate(args: argparse.Namespace) -> None:
 
 
 def main() -> None:
-    parser = argparse.ArgumentParser(description="MAHD 5.1")
+    parser = argparse.ArgumentParser(description="MAHD 5.3")
     sub = parser.add_subparsers(dest="cmd", required=True)
     sub.add_parser("demo", help="Запустить демонстрационный проект")
     serve = sub.add_parser("serve", help="Запустить локальный веб-интерфейс")

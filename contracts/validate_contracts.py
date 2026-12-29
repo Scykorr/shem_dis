@@ -7,7 +7,7 @@ for i in range(1,12):
     for direction in ('input','output'):
         schema=json.loads((ROOT/'schemas'/f'{role}.{direction}.schema.json').read_text(encoding='utf-8'))
         Draft202012Validator.check_schema(schema)
-    valid={'schema_version':'5.1-reg.1','agent_id':role,'run_id':'r','task_id':'t','status':'BLOCKED','output':None,'limitations':['нет необходимых данных'],'required_actions':['предоставить пакет']}
+    valid={'schema_version':'5.3-reg.1','agent_id':role,'run_id':'r','task_id':'t','status':'BLOCKED','output':None,'limitations':['нет необходимых данных'],'required_actions':['предоставить пакет']}
     v=Draft202012Validator(schema)
     v.validate(valid)
     assert not v.is_valid(dict(valid,agent_id='A99'))
@@ -37,5 +37,8 @@ for defect in ('holdout','source','variable','block','duplicate','missing_zero')
     try:validate(bad)
     except ValueError:pass
     else:raise AssertionError(defect)
-print('PASS: 23 schemas, 11 blocked examples, 33 structural negatives, 22 compiled profiles, input/output and manifest fixtures, 6 additional reference checks. Model behavior tests NOT RUN.')
+for extra in ('integration_result', 'media_annotation', 'survey_observation'):
+    schema=json.loads((ROOT/'schemas'/f'{extra}.schema.json').read_text(encoding='utf-8'))
+    Draft202012Validator.check_schema(schema)
+print('PASS: 23 role schemas + 3 MAHD 5.3 schemas, 11 blocked examples, 33 structural negatives, 22 compiled profiles, input/output and manifest fixtures, 6 additional reference checks. Model behavior tests NOT RUN.')
 

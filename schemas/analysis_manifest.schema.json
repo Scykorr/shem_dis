@@ -5,7 +5,7 @@
     "schema_version": {
       "type": "string",
       "enum": [
-        "5.1-reg.1"
+        "5.3-reg.1"
       ]
     },
     "dataset_context": {

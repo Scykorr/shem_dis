@@ -577,15 +577,19 @@ class Orchestrator:
             clean_coding = []
             for row in propagated:
                 item = dict(row)
+                # Keep FR-25/C43 audit fields on coding; drop only internal alias.
                 item.pop("story_representative_id", None)
-                item.pop("propagated_from_story", None)
                 clean_coding.append(item)
             output["coding"] = clean_coding
             scale_meta.setdefault("audit", {})["propagated_coding"] = [
                 {
                     "evidence_id": row.get("evidence_id"),
-                    "story_representative_id": row.get("story_representative_id"),
+                    "canonical_publication_id": row.get("canonical_publication_id")
+                    or row.get("story_representative_id"),
                     "propagated_from_story": row.get("propagated_from_story"),
+                    "audit_id": row.get("audit_id"),
+                    "requires_direct_coding": row.get("requires_direct_coding"),
+                    "propagation_skipped_reason": row.get("propagation_skipped_reason"),
                 }
                 for row in propagated
             ]
@@ -960,12 +964,100 @@ class Orchestrator:
                     return results
         return results
 
+    def run_integration(self, run_id: str) -> dict[str, Any]:
+        """Deterministic FR-07/FR-23 bridge between ANALYSIS and GENERATION (no LLM)."""
+        run = self.get_run(run_id)
+        if run["status"] == "ANALYSIS":
+            self.transition(run_id, "INTEGRATION")
+            run = self.get_run(run_id)
+        if run["status"] != "INTEGRATION":
+            raise TransitionError(f"run_integration требует ANALYSIS/INTEGRATION, сейчас {run['status']}")
+        from app.orchestration.integration import IntegrationService, summarize_integration_result
+
+        project = self.projects.get(run["project_id"])
+        analysis_artifacts = self._analysis_artifacts(run_id)
+        calcs = self.db.execute(
+            "SELECT calc_id, method_id, status FROM calculations WHERE project_id=? ORDER BY created_at",
+            (project["project_id"],),
+        )
+        task_id = new_id("TASK")
+        result = IntegrationService().build(
+            run=run,
+            project=project,
+            analysis_artifacts=analysis_artifacts,
+            calculations=[dict(row) for row in calcs],
+            task_id=task_id,
+        )
+        payload_json = json.dumps(result, ensure_ascii=False)
+        content_hash = sha256_json(result)
+        artifact_id = new_id("ART")
+        with self.db.transaction() as conn:
+            conn.execute(
+                """
+                INSERT INTO artifacts(artifact_id, run_id, project_id, kind, version, payload_json, content_hash, created_at)
+                VALUES (?, ?, ?, ?, 1, ?, ?, ?)
+                """,
+                (artifact_id, run_id, run["project_id"], "integration_result", payload_json, content_hash, utcnow()),
+            )
+            conn.execute(
+                """
+                INSERT INTO tasks(task_id, run_id, agent_id, phase, input_manifest_json, input_hash, status, output_hash, error, created_at, updated_at)
+                VALUES (?, ?, 'IntegrationService', 'INTEGRATION', ?, ?, 'SUCCEEDED', ?, NULL, ?, ?)
+                """,
+                (
+                    task_id,
+                    run_id,
+                    json.dumps({"artifact_id": artifact_id}, ensure_ascii=False),
+                    content_hash,
+                    content_hash,
+                    utcnow(),
+                    utcnow(),
+                ),
+            )
+        self.audit.record(
+            actor="IntegrationService",
+            action="integration.ready",
+            object_id=artifact_id,
+            run_id=run_id,
+            new_hash=content_hash,
+            details={"status": result.get("status"), "entries": len(result.get("entries") or [])},
+        )
+        return {
+            "task_id": task_id,
+            "artifact_id": artifact_id,
+            "result": result,
+            "compact": summarize_integration_result(result),
+        }
+
     def run_generation(self, run_id: str, mock_script: dict | None = None) -> dict[str, Any]:
         run = self.get_run(run_id)
         if run["status"] == "ANALYSIS":
+            self.run_integration(run_id)
+            run = self.get_run(run_id)
+        if run["status"] == "INTEGRATION":
             self.transition(run_id, "GENERATION")
         artifacts = self._analysis_artifacts(run_id)
+        integration = self._integration_artifact(run_id)
+        if integration:
+            artifacts = list(artifacts) + [integration]
         return self.execute_agent(run_id, "A05", "GENERATION", extra_artifacts=artifacts, mock_script=mock_script)
+
+    def _integration_artifact(self, run_id: str) -> dict[str, Any] | None:
+        from app.orchestration.integration import summarize_integration_result
+
+        row = self.db.execute_one(
+            "SELECT * FROM artifacts WHERE run_id=? AND kind='integration_result' ORDER BY created_at DESC",
+            (run_id,),
+        )
+        if not row:
+            return None
+        payload = json.loads(row["payload_json"])
+        return {
+            "kind": "integration_result",
+            "artifact_id": row["artifact_id"],
+            "version": row["version"],
+            "payload": summarize_integration_result(payload),
+        }
 
     def _analysis_artifacts(self, run_id: str) -> list[dict[str, Any]]:
         arts = []

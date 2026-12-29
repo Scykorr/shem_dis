@@ -1,0 +1,28 @@
+{
+  "taxonomy_version": "5.3-tax.2",
+  "schema_version": "5.3-reg.1",
+  "decree": "Указ Президента РФ № 1014 от 28.11.2024",
+  "primary_rubric_codes": ["R01", "R02", "R03", "R04", "R05", "R06", "R07", "R08", "R09", "R10", "R11", "R12", "R13", "R14"],
+  "technical_codes": ["UNCLASSIFIED"],
+  "rubrics": [
+    {"id": "R01", "code": "trust_governance", "name": "Доверие к власти и управление", "is_kpi": true, "decree_indicators": [1]},
+    {"id": "R02", "code": "demography_health", "name": "Демография и здравоохранение", "is_kpi": true, "decree_indicators": [2, 3, 4]},
+    {"id": "R03", "code": "income_poverty", "name": "Доходы населения и бедность", "is_kpi": true, "decree_indicators": [5, 18]},
+    {"id": "R04", "code": "sport", "name": "Физическая культура и спорт", "is_kpi": true, "decree_indicators": [6]},
+    {"id": "R05", "code": "svo_support", "name": "Поддержка участников СВО", "is_kpi": true, "decree_indicators": [7]},
+    {"id": "R06", "code": "education_talent", "name": "Образование и таланты молодёжи", "is_kpi": true, "decree_indicators": [8, 9]},
+    {"id": "R07", "code": "volunteering_upbringing", "name": "Добровольчество и воспитание", "is_kpi": true, "decree_indicators": [10, 11]},
+    {"id": "R08", "code": "housing_utilities", "name": "Жильё, строительство и среда (ЖКХ)", "is_kpi": true, "decree_indicators": [12, 13, 14]},
+    {"id": "R09", "code": "roads_transport", "name": "Дороги и общественный транспорт", "is_kpi": true, "decree_indicators": [15, 16]},
+    {"id": "R10", "code": "ecology", "name": "Экология и окружающая среда", "is_kpi": true, "decree_indicators": [17]},
+    {"id": "R11", "code": "investment_economy", "name": "Инвестиции, экономика и МСП", "is_kpi": true, "decree_indicators": [19, 20]},
+    {"id": "R12", "code": "digital", "name": "Цифровая зрелость и цифровизация", "is_kpi": true, "decree_indicators": [21]},
+    {"id": "R13", "code": "incidents", "name": "Происшествия, ЧС и криминал", "is_kpi": false, "decree_indicators": []},
+    {"id": "R14", "code": "weather_other", "name": "Погода, быт и прочие новости", "is_kpi": false, "decree_indicators": []}
+  ],
+  "notes": [
+    "primary_rubric uses R01–R14; UNCLASSIFIED only for empty/failed text.",
+    "rubric_ids may list secondary rubrics without double-counting in KPI aggregates.",
+    "PostgreSQL annotations continue to store Russian rubric names; R-codes resolve via this taxonomy."
+  ]
+}

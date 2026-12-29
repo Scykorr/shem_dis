@@ -27,7 +27,7 @@ def _envelope(evidence_ids: list[str], *, phase: str = "GENERATION", artifacts=N
             }
         )
     return {
-        "schema_version": "5.1-reg.1",
+        "schema_version": "5.3-reg.1",
         "agent_id": "A05",
         "run_id": "r",
         "task_id": "t",
@@ -109,7 +109,7 @@ def _hypothesis(evidence_ids: list[str]) -> dict:
 def test_annotated_evidence_ids_are_normalized_but_fabricated_ids_rejected():
     envelope = _envelope(["E-02fc3c1bb2a1"])
     parsed = {
-        "schema_version": "5.1-reg.1",
+        "schema_version": "5.3-reg.1",
         "agent_id": "A05",
         "run_id": "r",
         "task_id": "t",
@@ -122,7 +122,7 @@ def test_annotated_evidence_ids_are_normalized_but_fabricated_ids_rejected():
     assert parsed["output"]["hypotheses"][0]["evidence_for"] == ["E-02fc3c1bb2a1"]
 
     bad = {
-        "schema_version": "5.1-reg.1",
+        "schema_version": "5.3-reg.1",
         "agent_id": "A05",
         "run_id": "r",
         "task_id": "t",
@@ -170,7 +170,7 @@ def test_blocked_with_findings_becomes_partial_but_null_output_stays_blocked():
     envelope["agent_id"] = "A08"
     envelope["phase"] = "FINAL_VERIFY"
     parsed = {
-        "schema_version": "5.1-reg.1",
+        "schema_version": "5.3-reg.1",
         "agent_id": "A08",
         "run_id": "r",
         "task_id": "t",
@@ -201,7 +201,7 @@ def test_blocked_with_findings_becomes_partial_but_null_output_stays_blocked():
     validate_output_application(ContractLibrary(), envelope, parsed)
 
     blocked = {
-        "schema_version": "5.1-reg.1",
+        "schema_version": "5.3-reg.1",
         "agent_id": "A04",
         "run_id": "r",
         "task_id": "t",

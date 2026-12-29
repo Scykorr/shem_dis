@@ -75,7 +75,7 @@ def build_manifest(profile_bundle: dict[str, Any], *, source_variant: str | None
         "holdout_authorized": False,
     }
     manifest = {
-        "schema_version": "5.1-reg.1",
+        "schema_version": "5.3-reg.1",
         "dataset_context": context,
         "blocks": [
             {"block_id": block_id, "label": profile.get("blocks", {}).get(block_id, block_id), "variable_ids": ids}

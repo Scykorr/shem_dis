@@ -1,6 +1,6 @@
 {
-  "version": "5.1-reg.1",
-  "schema_version": "5.1-reg.1",
+  "version": "5.3-reg.1",
+  "schema_version": "5.3-reg.1",
   "language": "ru",
   "status": "draft_for_pilot",
   "defaults": {
@@ -138,7 +138,8 @@
         "block_manifest",
         "pair_manifest",
         "source_registry",
-        "method_catalog"
+        "method_catalog",
+        "integration_result"
       ]
     },
     {
@@ -263,7 +264,8 @@
         "block_manifest",
         "pair_manifest",
         "source_registry",
-        "method_catalog"
+        "method_catalog",
+        "integration_result"
       ]
     }
   ],
@@ -278,5 +280,6 @@
     "EXTERNAL_API",
     "MOCK"
   ],
-  "automatic_provider_fallback": false
+  "automatic_provider_fallback": false,
+  "taxonomy_version": "5.3-tax.2"
 }

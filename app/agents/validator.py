@@ -331,7 +331,7 @@ def validate_output_application(
                 "A03 должен вернуть coding для каждой публикации пакета. Нет coding для: "
                 + ", ".join(sample)
                 + ("" if len(missing) <= 20 else f" и ещё {len(missing) - 20}")
-                + ". tone только POSITIVE, NEGATIVE, NEUTRAL или AMBIGUOUS.",
+                + ". tone (target_tone): POSITIVE, NEGATIVE, NEUTRAL, AMBIGUOUS, NO_TARGET, NO_EVALUATION, NOT_SELECTED или NOT_CODED.",
                 "CODING",
             )
         from app.nlp.rubrics import RUBRIC_NAMES

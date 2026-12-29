@@ -15,10 +15,13 @@ def test_a03_prompt_requires_coding_for_every_publication_including_neutral():
     root = (ROOT / "prompts" / "A03.txt").read_text(encoding="utf-8")
     assert text == root
     assert "Для каждой публикации пакета обязательно верни отдельную запись coding" in text
-    assert 'tone: "NEUTRAL"' in text
-    assert "не упоминает и не оценивает указанный предмет" in text
+    assert "NO_TARGET" in text
+    assert "NO_EVALUATION" in text
+    assert "не подменяй на NEUTRAL" in text or "не сведены к NEUTRAL" in text
+    assert "5.3-tax.2" in text
     compiled = ContractLibrary().compile_prompt("A03", "full")
     assert "Пустой coding недопустим" in compiled["system_instruction"]
+    assert "NO_EVALUATION" in compiled["system_instruction"]
 
 
 def test_scope_calculations_dedupes_prompt_copy_and_keeps_sqlite_full(env, demo_project):

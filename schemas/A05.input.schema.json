@@ -6,7 +6,7 @@
       "type": "string",
       "minLength": 1,
       "enum": [
-        "5.1-reg.1"
+        "5.3-reg.1"
       ]
     },
     "agent_id": {
@@ -109,7 +109,8 @@
               "block_manifest",
               "pair_manifest",
               "source_registry",
-              "method_catalog"
+              "method_catalog",
+              "integration_result"
             ]
           },
           "artifact_id": {

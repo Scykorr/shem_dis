@@ -1,0 +1,133 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "type": "object",
+  "additionalProperties": false,
+  "properties": {
+    "schema_version": {
+      "type": "string",
+      "enum": [
+        "5.3-reg.1"
+      ]
+    },
+    "taxonomy_version": {
+      "type": "string",
+      "enum": [
+        "5.3-tax.2"
+      ]
+    },
+    "run_id": {
+      "type": "string",
+      "minLength": 1
+    },
+    "task_id": {
+      "type": "string",
+      "minLength": 1
+    },
+    "manifest_hash": {
+      "type": "string",
+      "minLength": 1
+    },
+    "source_variant": {
+      "type": "string",
+      "enum": [
+        "A",
+        "B",
+        "V"
+      ]
+    },
+    "status": {
+      "type": "string",
+      "enum": [
+        "READY",
+        "PARTIAL",
+        "BLOCKED"
+      ]
+    },
+    "entries": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "entry_id": {
+            "type": "string",
+            "minLength": 1
+          },
+          "key": {
+            "type": "string"
+          },
+          "label": {
+            "type": "string"
+          },
+          "rubric_id": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "match_kind": {
+            "type": "string",
+            "enum": [
+              "numeric",
+              "thematic_only",
+              "not_comparable"
+            ]
+          },
+          "sources": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "has_numeric": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "entry_id",
+          "match_kind",
+          "sources"
+        ]
+      }
+    },
+    "missing_sources": {
+      "type": "array",
+      "items": {
+        "type": "string"
+      }
+    },
+    "limitations": {
+      "type": "array",
+      "items": {
+        "type": "string",
+        "minLength": 1
+      }
+    },
+    "created_by": {
+      "type": "string",
+      "enum": [
+        "IntegrationService"
+      ]
+    },
+    "entries_truncated": {
+      "type": "boolean"
+    },
+    "entries_total": {
+      "type": "integer",
+      "minimum": 0
+    }
+  },
+  "required": [
+    "schema_version",
+    "taxonomy_version",
+    "run_id",
+    "task_id",
+    "manifest_hash",
+    "source_variant",
+    "status",
+    "entries",
+    "missing_sources",
+    "limitations",
+    "created_by"
+  ]
+}

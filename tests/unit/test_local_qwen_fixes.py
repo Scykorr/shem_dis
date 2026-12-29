@@ -30,7 +30,7 @@ def test_local_default_output_budget_and_think_strip(env, demo_project):
 
     state = StubState()
     payload = {
-        "schema_version": "5.1-reg.1",
+        "schema_version": "5.3-reg.1",
         "agent_id": "A01",
         "run_id": "r",
         "task_id": "t",
@@ -140,7 +140,7 @@ def _media_envelope(n: int = 40) -> dict:
             }
         )
     return {
-        "schema_version": "5.1-reg.1",
+        "schema_version": "5.3-reg.1",
         "agent_id": "A03",
         "run_id": "r",
         "task_id": "t",
@@ -269,7 +269,7 @@ def test_a03_batches_keep_all_articles_and_merge_validates():
             )
         parts.append(
             {
-                "schema_version": "5.1-reg.1",
+                "schema_version": "5.3-reg.1",
                 "agent_id": "A03",
                 "run_id": "r",
                 "task_id": "t",

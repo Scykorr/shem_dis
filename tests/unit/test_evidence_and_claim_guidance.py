@@ -10,7 +10,7 @@ from app.providers.gateway import build_prompt_messages, claim_id_note, evidence
 
 def _base(agent_id: str, phase: str) -> dict:
     return {
-        "schema_version": "5.1-reg.1",
+        "schema_version": "5.3-reg.1",
         "agent_id": agent_id,
         "run_id": "r",
         "task_id": "t",
@@ -80,7 +80,7 @@ def test_unknown_evidence_id_error_lists_allowed_sample():
     assert "точные evidence_id" in prompt
     assert "прозаическое описание" in prompt
     parsed = {
-        "schema_version": "5.1-reg.1",
+        "schema_version": "5.3-reg.1",
         "agent_id": "A05",
         "run_id": "r",
         "task_id": "t",
@@ -152,7 +152,7 @@ def test_a10_claim_ids_reject_calc_id_and_list_available_claims():
     assert "OBS-claim000001" in prompt
     assert "CALC-" in prompt
     parsed = {
-        "schema_version": "5.1-reg.1",
+        "schema_version": "5.3-reg.1",
         "agent_id": "A10",
         "run_id": "r",
         "task_id": "t",

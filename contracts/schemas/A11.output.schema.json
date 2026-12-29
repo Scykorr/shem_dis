@@ -6,7 +6,7 @@
       "type": "string",
       "minLength": 1,
       "enum": [
-        "5.1-reg.1"
+        "5.3-reg.1"
       ]
     },
     "agent_id": {
@@ -1653,6 +1653,7 @@
             "OBSERVED",
             "INTERPRETED",
             "HYPOTHETICAL",
+            "SUPPORTED",
             "SUPPORTED_WITHIN_TEST",
             "NOT_SUPPORTED",
             "FALSIFIED_WITHIN_TEST",
@@ -1977,7 +1978,8 @@
                   "REJECTED_METHOD",
                   "DUPLICATE",
                   "DEFERRED_NO_DATA",
-                  "SUPPORTED_WITHIN_TEST",
+                  "SUPPORTED",
+            "SUPPORTED_WITHIN_TEST",
                   "NOT_SUPPORTED",
                   "FALSIFIED_WITHIN_TEST",
                   "INCONCLUSIVE"

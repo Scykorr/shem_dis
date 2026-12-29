@@ -8,9 +8,9 @@ from app.paths import ROOT
 from app.ui.routes import router as ui_router
 
 app = FastAPI(
-    title="MAHD 5.1",
+    title="MAHD 5.3",
     description="Исследовательский программный комплекс многоагентного анализа гипотез",
-    version="5.1.0",
+    version="5.3.0",
     docs_url=None,
     redoc_url=None,
 )
@@ -21,4 +21,4 @@ app.mount("/static", StaticFiles(directory=str(ROOT / "app" / "ui" / "static")),
 
 @app.get("/health")
 def health():
-    return {"status": "ok", "app": "MAHD 5.1", "schema_version": "5.1-reg.1"}
+    return {"status": "ok", "app": "MAHD 5.3", "schema_version": "5.3-reg.1"}

@@ -10,7 +10,7 @@ from app.providers.gateway import ModelGateway, calc_id_note
 
 def _a09_envelope(calculations: list[dict]) -> dict:
     return {
-        "schema_version": "5.1-reg.1",
+        "schema_version": "5.3-reg.1",
         "agent_id": "A09",
         "run_id": "r",
         "task_id": "t",
@@ -108,7 +108,7 @@ def test_a09_prompt_lists_real_calc_ids_without_placeholder_bait():
 def test_unknown_calc_id_error_lists_allowed_ids():
     envelope = _a09_envelope([{"calc_id": "CALC-realok0001", "status": "SUCCEEDED"}])
     parsed = {
-        "schema_version": "5.1-reg.1",
+        "schema_version": "5.3-reg.1",
         "agent_id": "A09",
         "run_id": "r",
         "task_id": "t",

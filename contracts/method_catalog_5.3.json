@@ -1,0 +1,170 @@
+{
+  "schema_version": "5.3-reg.1",
+  "methods": [
+    {
+      "id": "descriptive",
+      "family": "stats",
+      "blocked_when": "нет числовых наблюдений в столбце"
+    },
+    {
+      "id": "dynamics",
+      "family": "stats",
+      "blocked_when": "менее двух временных точек"
+    },
+    {
+      "id": "align_series",
+      "family": "stats",
+      "blocked_when": "нет пересечения периодов"
+    },
+    {
+      "id": "pearson",
+      "family": "stats",
+      "blocked_when": "n<3 или постоянный ряд"
+    },
+    {
+      "id": "spearman",
+      "family": "stats",
+      "blocked_when": "n<3 или постоянный ряд"
+    },
+    {
+      "id": "lag_align",
+      "family": "stats",
+      "blocked_when": "недостаточно точек для заданного лага"
+    },
+    {
+      "id": "linear_regression",
+      "family": "stats",
+      "blocked_when": "n≤p+1 или неполный ранг"
+    },
+    {
+      "id": "sensitivity",
+      "family": "stats",
+      "blocked_when": "n<3"
+    },
+    {
+      "id": "visualize",
+      "family": "stats",
+      "blocked_when": "нет строк фрейма"
+    },
+    {
+      "id": "partial_correlation",
+      "family": "stats",
+      "blocked_when": "малый n относительно числа контролей"
+    },
+    {
+      "id": "pca",
+      "family": "stats",
+      "blocked_when": "holdout partition или n<3"
+    },
+    {
+      "id": "cluster",
+      "family": "stats",
+      "blocked_when": "holdout partition или n<4"
+    },
+    {
+      "id": "multiplicity_adjust",
+      "family": "stats",
+      "blocked_when": "пустой список p_values"
+    },
+    {
+      "id": "time_series_diagnostics",
+      "family": "stats",
+      "blocked_when": "n<4"
+    },
+    {
+      "id": "index_analysis",
+      "family": "stats",
+      "blocked_when": "нет полных строк по индексовым столбцам"
+    },
+    {
+      "id": "anomaly_detection",
+      "family": "stats",
+      "blocked_when": "n<4"
+    },
+    {
+      "id": "regional_positioning",
+      "family": "stats",
+      "blocked_when": "один регион — только описательный режим; нет value"
+    },
+    {
+      "id": "target_attainment",
+      "family": "stats",
+      "blocked_when": "NO_TARGET без approved_target; BLOCKED без факта"
+    },
+    {
+      "id": "panel_analysis",
+      "family": "stats",
+      "blocked_when": "один регион или один период"
+    },
+    {
+      "id": "survey_share",
+      "family": "survey",
+      "blocked_when": "NO_TARGET без target_code; BLOCKED без содержательной базы (97–99 исключены)"
+    },
+    {
+      "id": "survey_balance",
+      "family": "survey",
+      "blocked_when": "нет кодов в полюсах"
+    },
+    {
+      "id": "survey_index",
+      "family": "survey",
+      "blocked_when": "нет code_scores"
+    },
+    {
+      "id": "problem_priority",
+      "family": "survey",
+      "blocked_when": "нет label/value"
+    },
+    {
+      "id": "survey_group_compare",
+      "family": "survey",
+      "blocked_when": "менее двух групп"
+    },
+    {
+      "id": "survey_polarization",
+      "family": "survey",
+      "blocked_when": "нулевая взвешенная база"
+    },
+    {
+      "id": "survey_significance",
+      "family": "survey",
+      "blocked_when": "одна группа или вырожденная таблица"
+    },
+    {
+      "id": "survey_crosstab",
+      "family": "survey",
+      "blocked_when": "нет осей row/col"
+    },
+    {
+      "id": "survey_scale_diagnostics",
+      "family": "survey",
+      "blocked_when": "малый n"
+    },
+    {
+      "id": "media_frequency",
+      "family": "media",
+      "blocked_when": "нет публикаций в выборке"
+    },
+    {
+      "id": "media_agreement",
+      "family": "media",
+      "blocked_when": "нет столбцов left/right"
+    },
+    {
+      "id": "media_disproportion",
+      "family": "media",
+      "blocked_when": "нет обеих долей медиа и опроса"
+    },
+    {
+      "id": "annotation_validation",
+      "family": "media",
+      "blocked_when": "пустой список pairs"
+    },
+    {
+      "id": "integration_concordance",
+      "family": "integration",
+      "blocked_when": "менее трёх сопоставимых периодов"
+    }
+  ]
+}

@@ -57,8 +57,8 @@ def test_orchestrator_pins_echoed_task_id(env, demo_project, monkeypatch):
 
 
 def test_pin_envelope_ids_records_note():
-    envelope = {"schema_version": "5.1-reg.1", "agent_id": "A09", "run_id": "RUN-1", "task_id": "TASK-9"}
-    parsed = {"schema_version": "5.1-reg.1", "agent_id": "A09", "run_id": "RUN-1", "task_id": "TASK-001"}
+    envelope = {"schema_version": "5.3-reg.1", "agent_id": "A09", "run_id": "RUN-1", "task_id": "TASK-9"}
+    parsed = {"schema_version": "5.3-reg.1", "agent_id": "A09", "run_id": "RUN-1", "task_id": "TASK-001"}
     notes = pin_envelope_ids(envelope, parsed)
     assert parsed["task_id"] == "TASK-9"
     assert notes

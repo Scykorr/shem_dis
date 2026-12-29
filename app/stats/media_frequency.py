@@ -5,8 +5,29 @@ from typing import Any
 
 import pandas as pd
 
-TONES = ("POSITIVE", "NEGATIVE", "NEUTRAL", "AMBIGUOUS", "UNASSIGNED")
+TONES = (
+    "POSITIVE",
+    "NEGATIVE",
+    "NEUTRAL",
+    "AMBIGUOUS",
+    "NO_TARGET",
+    "NO_EVALUATION",
+    "NOT_SELECTED",
+    "NOT_CODED",
+    "UNASSIGNED",
+)
+# Evaluative target_tone statuses that count toward coded coverage.
 CODED_TONES = {"POSITIVE", "NEGATIVE", "NEUTRAL", "AMBIGUOUS"}
+TARGET_TONE_STATUSES = {
+    "POSITIVE",
+    "NEGATIVE",
+    "NEUTRAL",
+    "AMBIGUOUS",
+    "NO_TARGET",
+    "NO_EVALUATION",
+    "NOT_SELECTED",
+    "NOT_CODED",
+}
 
 
 def _text(value: Any, fallback: str = "") -> str:
@@ -27,7 +48,7 @@ def _period_of(row: pd.Series) -> str:
 
 def _tone_of(row: pd.Series) -> str:
     tone = _text(row.get("tone")).upper()
-    return tone if tone in CODED_TONES else "UNASSIGNED"
+    return tone if tone in TARGET_TONE_STATUSES else "UNASSIGNED"
 
 
 def _empty_tones() -> dict[str, int]:
@@ -68,7 +89,7 @@ def apply_coding(data: pd.DataFrame, coding: list[dict[str, Any]] | None) -> pd.
         if coded:
             themes.append(_text(coded.get("theme")) or None)
             tone = _text(coded.get("tone")).upper()
-            tones.append(tone if tone in CODED_TONES else None)
+            tones.append(tone if tone in TARGET_TONE_STATUSES else None)
         else:
             themes.append(row.get("theme"))
             tones.append(row.get("tone"))

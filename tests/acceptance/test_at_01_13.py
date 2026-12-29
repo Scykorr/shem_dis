@@ -202,7 +202,7 @@ def test_at_05_invalid_json_unknown_ids(env, demo_project):
         project=project, run=orch.get_run(run["run_id"]), agent_id="A01", phase="ANALYSIS", task_id="t-bad"
     )
     bad = {
-        "schema_version": "5.1-reg.1",
+        "schema_version": "5.3-reg.1",
         "agent_id": "A01",
         "run_id": envelope["run_id"],
         "task_id": "t-bad",

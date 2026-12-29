@@ -213,5 +213,5 @@ def test_at_25_vologda_profile_counts():
     assert len(report["collisions"]) == 7
     assert bundle["profile"]["status"] == "DRAFT_REQUIRES_RESEARCHER_APPROVAL"
     manifest = build_manifest(bundle)
-    assert manifest["schema_version"] == "5.1-reg.1"
+    assert manifest["schema_version"] == "5.3-reg.1"
     assert manifest["approval_status"] == "DRAFT"

@@ -6,7 +6,7 @@
       "type": "string",
       "minLength": 1,
       "enum": [
-        "5.1-reg.1"
+        "5.3-reg.1"
       ]
     },
     "agent_id": {
@@ -75,6 +75,9 @@
                       "NEGATIVE",
                       "NEUTRAL",
                       "AMBIGUOUS",
+                      "NO_TARGET",
+                      "NO_EVALUATION",
+                      "NOT_SELECTED",
                       "NOT_CODED"
                     ]
                   },
@@ -105,6 +108,60 @@
                       "Происшествия, ЧС и криминал",
                       "Погода, быт и прочие новости"
                     ]
+                  },
+                  "primary_rubric": {
+                    "type": "string",
+                    "minLength": 1,
+                    "enum": [
+                      "R01",
+                      "R02",
+                      "R03",
+                      "R04",
+                      "R05",
+                      "R06",
+                      "R07",
+                      "R08",
+                      "R09",
+                      "R10",
+                      "R11",
+                      "R12",
+                      "R13",
+                      "R14",
+                      "UNCLASSIFIED"
+                    ]
+                  },
+                  "rubric_ids": {
+                    "type": "array",
+                    "items": {
+                      "type": "string",
+                      "enum": [
+                        "R01",
+                        "R02",
+                        "R03",
+                        "R04",
+                        "R05",
+                        "R06",
+                        "R07",
+                        "R08",
+                        "R09",
+                        "R10",
+                        "R11",
+                        "R12",
+                        "R13",
+                        "R14"
+                      ]
+                    }
+                  },
+                  "propagated_from_story": {
+                    "type": "boolean"
+                  },
+                  "canonical_publication_id": {
+                    "type": "string",
+                    "minLength": 1
+                  },
+                  "audit_id": {
+                    "type": "string",
+                    "minLength": 1
                   }
                 },
                 "required": [
@@ -1687,6 +1744,7 @@
             "OBSERVED",
             "INTERPRETED",
             "HYPOTHETICAL",
+            "SUPPORTED",
             "SUPPORTED_WITHIN_TEST",
             "NOT_SUPPORTED",
             "FALSIFIED_WITHIN_TEST",
@@ -2011,7 +2069,8 @@
                   "REJECTED_METHOD",
                   "DUPLICATE",
                   "DEFERRED_NO_DATA",
-                  "SUPPORTED_WITHIN_TEST",
+                  "SUPPORTED",
+            "SUPPORTED_WITHIN_TEST",
                   "NOT_SUPPORTED",
                   "FALSIFIED_WITHIN_TEST",
                   "INCONCLUSIVE"

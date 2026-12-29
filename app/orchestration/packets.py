@@ -310,7 +310,7 @@ class PacketBuilder:
                 stratified=False,
             )
         envelope = {
-            "schema_version": "5.1-reg.1",
+            "schema_version": "5.3-reg.1",
             "agent_id": agent_id,
             "run_id": run["run_id"],
             "task_id": task_id,

@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Запуск полной тестовой базы MAHD 5.1."""
+"""Запуск полной тестовой базы MAHD 5.3."""
 from __future__ import annotations
 
 import subprocess

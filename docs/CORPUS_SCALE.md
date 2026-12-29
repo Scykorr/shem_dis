@@ -1,4 +1,6 @@
-# Масштабирование медиакорпуса MAHD 5.1
+# Масштабирование медиакорпуса MAHD 5.3
+
+Регламент `5.3-reg.1`, таксономия `5.3-tax.2` (`R01`–`R14`). Русские имена рубрик в PostgreSQL-аннотациях сохраняются; коды `R01`–`R14` резолвятся через `app/nlp/rubrics.py`. `target_tone` A03: 8 статусов (`NO_TARGET` / `NO_EVALUATION` не сводятся к `NEUTRAL`). C44 запрещает κ/F1 между `general_sentiment` и `target_tone` как одним конструктом. После ANALYSIS детерминированный `IntegrationService` пишет `IntegrationResult` (без LLM). Жёсткие LOCAL-лимиты: `packet_limit=40`, `prompt_profile=full`, `num_ctx=24576`, `max_output_tokens=8192`.
 
 Постоянный корпус отделён от состояния конкретного прогона. Повторные расчёты читают уже загруженные публикации и не разбирают Excel заново.
 

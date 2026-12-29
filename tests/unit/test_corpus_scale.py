@@ -117,9 +117,10 @@ def test_stratified_sample_and_validation_metrics():
 
 
 def test_story_dedup_propagation_and_targeted_selection():
+    shared = "Губернатор открыл школу в районе и встретился с жителями"
     evidence = [
-        {"evidence_id": "E-1", "origin_group": "S1", "excerpt_or_value": "короткий", "period": "2024-01-01", "locator": "loc-e1"},
-        {"evidence_id": "E-2", "origin_group": "S1", "excerpt_or_value": "более полный текст сюжета", "period": "2024-01-02", "locator": "loc-e2"},
+        {"evidence_id": "E-1", "origin_group": "S1", "excerpt_or_value": shared, "period": "2024-01-01", "locator": "loc-e1"},
+        {"evidence_id": "E-2", "origin_group": "S1", "excerpt_or_value": shared + ".", "period": "2024-01-02", "locator": "loc-e2"},
         {"evidence_id": "E-3", "origin_group": "S2", "excerpt_or_value": "другой сюжет", "period": "2024-02-01", "locator": "loc-e3"},
     ]
     reps, members = dedupe_stories(evidence)
@@ -130,11 +131,12 @@ def test_story_dedup_propagation_and_targeted_selection():
             "evidence_id": "E-2",
             "origin_group": "S1",
             "theme": "тема",
-            "tone": "NEUTRAL",
+            "tone": "NO_EVALUATION",
             "rubric": "Доверие к власти и управление",
+            "primary_rubric": "R01",
             "target": "губернатор",
             "locator": "loc-e2",
-            "rationale": "нет оценки",
+            "rationale": "предмет упомянут без оценки",
         }
     ]
     propagated = propagate_story_coding(coding, members, {item["evidence_id"]: item for item in evidence})
@@ -142,20 +144,55 @@ def test_story_dedup_propagation_and_targeted_selection():
     assert ids == {"E-1", "E-2"}
     copied = next(row for row in propagated if row["evidence_id"] == "E-1")
     assert copied.get("propagated_from_story") is True
-    assert copied.get("story_representative_id") == "E-2"
+    assert copied.get("canonical_publication_id") == "E-2"
+    assert copied.get("audit_id")
     assert "E-2" in copied["rationale"]
     assert copied["locator"] == "loc-e1"
-    assert copied["tone"] == "NEUTRAL"
+    assert copied["tone"] == "NO_EVALUATION"
     assert copied["theme"] == "тема"
     assert copied["rubric"] == "Доверие к власти и управление"
     representative = next(row for row in propagated if row["evidence_id"] == "E-2")
     assert representative["locator"] == "loc-e2"
+    assert representative.get("propagated_from_story") is False
     selected = select_targeted_evidence(
         evidence,
         {"E-1": {"mentions_target": False, "rubric": "A"}, "E-2": {"mentions_target": True, "rubric": "A"}, "E-3": {"mentions_target": False, "rubric": "B"}},
         sample_size=1,
     )
     assert any(item["evidence_id"] == "E-2" for item in selected)
+
+
+def test_story_dedup_skips_materially_different_member_text():
+    evidence = [
+        {"evidence_id": "E-1", "origin_group": "S1", "excerpt_or_value": "короткий иной текст", "period": "2024-01-01", "locator": "loc-e1"},
+        {
+            "evidence_id": "E-2",
+            "origin_group": "S1",
+            "excerpt_or_value": "совершенно другая длинная публикация про ремонт дорог и мостов",
+            "period": "2024-01-02",
+            "locator": "loc-e2",
+        },
+    ]
+    _reps, members = dedupe_stories(evidence)
+    coding = [
+        {
+            "evidence_id": "E-2",
+            "origin_group": "S1",
+            "theme": "дороги",
+            "tone": "NEUTRAL",
+            "rubric": "Дороги и общественный транспорт",
+            "target": "губернатор",
+            "locator": "loc-e2",
+            "rationale": "нет оценки",
+        }
+    ]
+    propagated = propagate_story_coding(coding, members, {item["evidence_id"]: item for item in evidence})
+    skipped = next(row for row in propagated if row["evidence_id"] == "E-1")
+    assert skipped.get("requires_direct_coding") is True
+    assert skipped.get("tone") == "NOT_CODED"
+    assert skipped.get("propagated_from_story") is False
+    assert skipped.get("locator") == "loc-e1"
+    assert skipped.get("audit_id")
 
 
 def test_story_dedup_a03_resume_keeps_checkpoints(env, tmp_path):
@@ -200,6 +237,9 @@ def test_story_dedup_a03_resume_keeps_checkpoints(env, tmp_path):
     assert len(coding) == 3
     assert any("перенесено с представителя сюжета" in (row.get("rationale") or "") for row in coding)
     assert "story_representative_id" not in coding[0]
+    assert any(row.get("propagated_from_story") is True for row in coding)
+    assert all(row.get("audit_id") for row in coding)
+    assert all(row.get("canonical_publication_id") for row in coding)
     evidence_rows = env["db"].execute(
         "SELECT evidence_id, locator FROM evidence WHERE project_id=?",
         (project["project_id"],),

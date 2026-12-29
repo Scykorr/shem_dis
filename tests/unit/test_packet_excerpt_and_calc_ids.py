@@ -82,7 +82,7 @@ def test_prompt_lists_available_calc_ids_and_rejects_foreign_ids(env, demo_proje
     assert "1234567890" not in captured["system"]
 
     bad = {
-        "schema_version": "5.1-reg.1",
+        "schema_version": "5.3-reg.1",
         "agent_id": "A02",
         "run_id": packet["run_id"],
         "task_id": packet["task_id"],

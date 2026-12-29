@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Run the MAHD 5.1 contract validator from the scripts/ entry point."""
+"""Run the MAHD 5.3 contract validator from the scripts/ entry point."""
 from __future__ import annotations
 
 import subprocess

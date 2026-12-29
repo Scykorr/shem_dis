@@ -256,10 +256,16 @@ def test_a03_schema_requires_closed_rubric_and_validation_splits_metrics():
         [{"evidence_id": "E-1", "locator": "P1", "tone": "POSITIVE", "rubric": "Поддержка участников СВО", "theme": "встреча"}],
     )
     metrics = compare_stage_labels(pairs)
-    assert metrics["tone"]["accuracy"] == 1.0
+    # C44: general_sentiment vs target_tone are different constructs — not a primary κ/F1.
+    assert metrics["construct_mismatch"] is True
+    assert metrics["tone"]["status"] == "NOT_COMPARABLE_CONSTRUCT"
+    assert metrics["tone"]["construct_mismatch"] is True
+    assert metrics["reference_kind"] == "llm_reference"
+    assert metrics["tone_cross_construct_diagnostic"]["accuracy"] == 1.0
     assert metrics["rubric"]["accuracy"] == 1.0
     assert metrics["rubric"]["cohens_kappa"] == 1.0
-    assert "confusion_matrix" in metrics["tone"]
+    assert coding["properties"]["tone"]["enum"][-1] == "NOT_CODED"
+    assert "NO_EVALUATION" in coding["properties"]["tone"]["enum"]
 
 
 def test_hf_model_version_includes_r3_ruleset():
