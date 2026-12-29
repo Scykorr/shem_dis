@@ -1,0 +1,51 @@
+{% extends "base.html" %}
+{% block content %}
+<h1>Проекты</h1>
+<p class="lead">Создайте паспорт исследования, выберите вариант источников и при необходимости профиль Вологодской области.</p>
+<div class="grid grid-2">
+  <form class="card" method="post" action="/ui/projects">
+    <h2>Новый проект</h2>
+    <label>Название <input name="title" required></label>
+    <label>Исследовательский вопрос <textarea name="question" required rows="3"></textarea></label>
+    <label>Критерий <input name="criterion" value="описание"></label>
+    <label>Территория <input name="region" required></label>
+    <label>Период <input name="period" required></label>
+    <label>Вариант источников
+      <select name="source_variant">
+        <option value="A">A — статистика и опросы</option>
+        <option value="B">B — статистика, опросы и медиа</option>
+      </select>
+    </label>
+    <label>Профиль данных
+      <select name="profile_id">
+        <option value="">Без регионального профиля</option>
+        <option value="vologda">Вологодская область</option>
+      </select>
+    </label>
+    <button type="submit">Создать проект</button>
+  </form>
+  <section class="card">
+    <h2>Как устроена работа</h2>
+    <p>Сначала загружаются данные, затем запускается разбор. Ход анализа виден на отдельном экране: этапы, агенты, время и журнал.</p>
+    <p class="muted">Вариант A не запускает медиааналитика. Профиль Вологодской области остаётся проектом до утверждения исследователем.</p>
+  </section>
+</div>
+<section class="card">
+  <h2>Список проектов</h2>
+  <table>
+    <thead><tr><th>Название</th><th>Статус</th><th>Обновлён</th><th></th></tr></thead>
+    <tbody>
+    {% for p in projects %}
+      <tr>
+        <td><a href="/ui/projects/{{ p.project_id }}">{{ p.title }}</a></td>
+        <td>{{ "активен" if p.status == "active" else ("в архиве" if p.status == "archived" else p.status) }}</td>
+        <td>{{ p.updated_at }}</td>
+        <td><a href="/ui/projects/{{ p.project_id }}">Данные</a></td>
+      </tr>
+    {% else %}
+      <tr><td colspan="4">Проектов пока нет.</td></tr>
+    {% endfor %}
+    </tbody>
+  </table>
+</section>
+{% endblock %}

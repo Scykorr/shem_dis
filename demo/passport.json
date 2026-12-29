@@ -1,0 +1,17 @@
+{
+  "title": "Учебный демонстрационный проект MAHD 5.0",
+  "question": "Как изменялся учебный агрегированный показатель в 2022–2024 гг.?",
+  "criterion": "описание динамики",
+  "criterion_status": "approved",
+  "scope": {
+    "region": "Учебный регион",
+    "period": "2022-2024",
+    "population": "агрегат региона",
+    "unit_of_analysis": "регион-квартал",
+    "level": "aggregate"
+  },
+  "target_material": "учебная аналитическая справка",
+  "mode": "M",
+  "sources_allowed": ["statistics"],
+  "seed": 1
+}

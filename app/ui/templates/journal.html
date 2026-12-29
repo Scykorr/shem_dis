@@ -1,0 +1,22 @@
+{% extends "base.html" %}
+{% block content %}
+<h1>Журнал аудита</h1>
+<p class="muted">Выгрузка без секретов. Фильтр: <code>/ui/journal?run_id=...</code></p>
+<table>
+  <thead><tr><th>Время</th><th>Актор</th><th>Событие</th><th>Объект</th><th>Прогон</th><th>Основание</th></tr></thead>
+  <tbody>
+  {% for e in events %}
+    <tr>
+      <td>{{ e.timestamp }}</td>
+      <td>{{ e.actor }}</td>
+      <td>{{ e.action }}</td>
+      <td>{{ e.object_id or "—" }}</td>
+      <td>{{ e.run_id or "—" }}</td>
+      <td>{{ e.reason or "—" }}</td>
+    </tr>
+  {% else %}
+    <tr><td colspan="6">Событий нет.</td></tr>
+  {% endfor %}
+  </tbody>
+</table>
+{% endblock %}

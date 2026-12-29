@@ -1,0 +1,32 @@
+services:
+  postgres:
+    image: postgres:16
+    environment:
+      POSTGRES_USER: mahd
+      POSTGRES_PASSWORD: mahd
+      POSTGRES_DB: mahd_corpus
+    ports:
+      - "5432:5432"
+    volumes:
+      - ./data/postgres:/var/lib/postgresql/data
+      - ./app/corpus/schema_postgres.sql:/docker-entrypoint-initdb.d/01_corpus.sql:ro
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U mahd -d mahd_corpus"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+
+  mahd:
+    build: .
+    ports:
+      - "8000:8000"
+    volumes:
+      - ./data:/data
+    environment:
+      MAHD_DATA_DIR: /data
+      MAHD_HOST: 0.0.0.0
+      MAHD_PORT: "8000"
+      DATABASE_URL: postgresql://mahd:mahd@postgres:5432/mahd_corpus
+    depends_on:
+      postgres:
+        condition: service_healthy

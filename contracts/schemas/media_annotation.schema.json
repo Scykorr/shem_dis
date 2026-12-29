@@ -1,0 +1,120 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "type": "object",
+  "additionalProperties": false,
+  "properties": {
+    "schema_version": {
+      "type": "string",
+      "enum": [
+        "5.3-reg.1"
+      ]
+    },
+    "taxonomy_version": {
+      "type": "string",
+      "enum": [
+        "5.3-tax.2"
+      ]
+    },
+    "evidence_id": {
+      "type": "string",
+      "minLength": 1
+    },
+    "locator": {
+      "type": "string",
+      "minLength": 1
+    },
+    "primary_rubric": {
+      "type": "string",
+      "enum": [
+        "R01",
+        "R02",
+        "R03",
+        "R04",
+        "R05",
+        "R06",
+        "R07",
+        "R08",
+        "R09",
+        "R10",
+        "R11",
+        "R12",
+        "R13",
+        "R14",
+        "UNCLASSIFIED"
+      ]
+    },
+    "rubric": {
+      "type": "string",
+      "minLength": 1
+    },
+    "rubric_ids": {
+      "type": "array",
+      "items": {
+        "type": "string",
+        "enum": [
+          "R01",
+          "R02",
+          "R03",
+          "R04",
+          "R05",
+          "R06",
+          "R07",
+          "R08",
+          "R09",
+          "R10",
+          "R11",
+          "R12",
+          "R13",
+          "R14"
+        ]
+      }
+    },
+    "target_tone": {
+      "type": "string",
+      "enum": [
+        "POSITIVE",
+        "NEGATIVE",
+        "NEUTRAL",
+        "AMBIGUOUS",
+        "NO_TARGET",
+        "NO_EVALUATION",
+        "NOT_SELECTED",
+        "NOT_CODED"
+      ]
+    },
+    "general_sentiment": {
+      "type": "string",
+      "enum": [
+        "POSITIVE",
+        "NEGATIVE",
+        "NEUTRAL",
+        "AMBIGUOUS",
+        "NOT_CODED"
+      ]
+    },
+    "theme": {
+      "type": "string"
+    },
+    "target": {
+      "type": "string"
+    },
+    "rationale": {
+      "type": "string"
+    },
+    "propagated_from_story": {
+      "type": "boolean"
+    },
+    "canonical_publication_id": {
+      "type": "string"
+    },
+    "audit_id": {
+      "type": "string"
+    }
+  },
+  "required": [
+    "taxonomy_version",
+    "evidence_id",
+    "primary_rubric",
+    "target_tone"
+  ]
+}
