@@ -88,10 +88,15 @@ def materialize_corpus_slice(
             "media_source": "media_source",
             "channel": "channel",
             "rubric": "rubric",
+            # CSV already carries Stage-1 fields; mapping embeds them into the bulk insert payload.
+            "general_sentiment": "general_sentiment",
+            "mentions_target": "mentions_target",
         },
         classification="restricted",
     )
     by_locator = {row["publication_id"]: annotations.get(row["publication_id"]) or {} for row in rows}
+    # Normalize annotation types in one transaction (executemany) instead of per-row commits.
+    updates: list[tuple[str, str]] = []
     for item in data.load_rows(imported["dataset_id"]):
         payload = dict(item["payload"])
         ann = by_locator.get(str(payload.get("locator") or payload.get("_locator") or "")) or {}
@@ -99,10 +104,13 @@ def materialize_corpus_slice(
         payload["mentions_target"] = bool(ann.get("mentions_target"))
         if ann.get("rubric"):
             payload["rubric"] = ann["rubric"]
-        data.db.execute(
-            "UPDATE dataset_rows SET payload_json=? WHERE row_id=?",
-            (json.dumps(payload, ensure_ascii=False), item["row_id"]),
-        )
+        updates.append((json.dumps(payload, ensure_ascii=False), item["row_id"]))
+    if updates:
+        with data.db.transaction() as conn:
+            conn.executemany(
+                "UPDATE dataset_rows SET payload_json=? WHERE row_id=?",
+                updates,
+            )
     data.approve_dataset(imported["dataset_id"])
     split = splits.split_project(project_id)
     splits.approve_split(split["split_id"])

@@ -730,23 +730,32 @@ class Orchestrator:
             )
 
     def _media_frequency_frame(self, project_id: str, *, include_holdout: bool = False) -> pd.DataFrame:
-        rows = self.db.execute(
+        """Build media frame in O(N) via in-memory locator map (avoid SQL JSON join)."""
+        evidence_rows = self.db.execute(
             """
-            SELECT e.evidence_id, e.origin_group, e.period, e.partition, e.locator, e.dataset_id,
-                   dr.payload_json
-            FROM evidence e
-            LEFT JOIN dataset_rows dr
-              ON dr.dataset_id = e.dataset_id
-             AND json_extract(dr.payload_json, '$._locator') = e.locator
-            WHERE e.project_id = ? AND e.kind = 'media'
+            SELECT evidence_id, origin_group, period, partition, locator, dataset_id
+            FROM evidence
+            WHERE project_id = ? AND kind = 'media'
+            ORDER BY evidence_id
             """,
             (project_id,),
         )
+        dataset_ids = sorted({row["dataset_id"] for row in evidence_rows if row["dataset_id"]})
+        payload_by_key: dict[tuple[str, str], dict[str, Any]] = {}
+        for dataset_id in dataset_ids:
+            for dr in self.db.execute(
+                "SELECT payload_json FROM dataset_rows WHERE dataset_id = ?",
+                (dataset_id,),
+            ):
+                payload = json.loads(dr["payload_json"]) if dr["payload_json"] else {}
+                locator = str(payload.get("_locator") or payload.get("locator") or "")
+                if locator:
+                    payload_by_key[(dataset_id, locator)] = payload
         records = []
-        for row in rows:
+        for row in evidence_rows:
             if not include_holdout and row["partition"] == "holdout":
                 continue
-            payload = json.loads(row["payload_json"]) if row["payload_json"] else {}
+            payload = payload_by_key.get((row["dataset_id"], row["locator"])) or {}
             records.append(
                 {
                     "evidence_id": row["evidence_id"],

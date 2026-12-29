@@ -362,14 +362,24 @@ class DataManager:
             conn.execute("UPDATE datasets SET status = ? WHERE dataset_id = ?", ("approved", dataset_id))
 
     def load_rows(self, dataset_id: str) -> list[dict[str, Any]]:
+        # Fetch without ORDER BY json_extract (no index); sort by locator in Python (O(N log N)).
         rows = self.db.execute(
-            "SELECT * FROM dataset_rows WHERE dataset_id = ? ORDER BY json_extract(payload_json, '$._locator')", (dataset_id,)
+            "SELECT * FROM dataset_rows WHERE dataset_id = ?",
+            (dataset_id,),
         )
         result = []
         for row in rows:
             item = dict(row)
             item["payload"] = json.loads(item.pop("payload_json"))
             result.append(item)
+        result.sort(
+            key=lambda item: str(
+                (item.get("payload") or {}).get("_locator")
+                or (item.get("payload") or {}).get("locator")
+                or item.get("row_id")
+                or ""
+            )
+        )
         return result
 
     def project_classification(self, project_id: str) -> str:
