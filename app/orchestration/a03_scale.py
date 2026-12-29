@@ -76,8 +76,12 @@ def propagate_story_coding(
             continue
         for evidence_id in member_ids:
             item = dict(source)
+            member = evidence_by_id.get(evidence_id) or {}
             item["evidence_id"] = evidence_id
-            item["origin_group"] = (evidence_by_id.get(evidence_id) or {}).get("origin_group") or source.get("origin_group")
+            item["origin_group"] = member.get("origin_group") or source.get("origin_group")
+            # Each duplicate publication keeps its own locator; semantics come from the representative.
+            if member.get("locator") is not None and str(member.get("locator")).strip() != "":
+                item["locator"] = member.get("locator")
             item["story_representative_id"] = representative_id
             item["propagated_from_story"] = evidence_id != representative_id
             if evidence_id != representative_id:

@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import json
+from collections import Counter, defaultdict
 from typing import Any
 
 from app.agents.contracts import ContractLibrary
@@ -16,6 +17,12 @@ KIND_BY_ROLE = {
     "A03": ["media"],
     "A04": ["literature"],
 }
+
+# Bounded tables for downstream LLM packets (A04+). Full calc stays in SQLite/exports.
+MEDIA_PROMPT_TOP_THEMES = 20
+MEDIA_PROMPT_TOP_PERIODS = 24
+MEDIA_PROMPT_TOP_SOURCES = 15
+CODING_SAMPLE_RATIONALE_CHARS = 240
 
 
 def _stage_of(calc: dict[str, Any]) -> str:
@@ -59,13 +66,131 @@ def summarize_media_frequency(calc: dict[str, Any]) -> dict[str, Any]:
     return item
 
 
+def _top_rows_by_count(rows: list[dict[str, Any]], *, limit: int, count_key: str = "publications_count") -> list[dict[str, Any]]:
+    if not isinstance(rows, list) or len(rows) <= limit:
+        return list(rows or [])
+    ranked = sorted(rows, key=lambda row: (-int(row.get(count_key) or 0), str(row.get("name") or row.get("period") or row.get("theme") or "")))
+    return ranked[:limit]
+
+
 def dedupe_media_frequency_for_prompt(calc: dict[str, Any]) -> dict[str, Any]:
-    """Drop prompt-only duplicates; SQLite and export keep the full calculation."""
+    """Drop prompt-only duplicates and cap free-text tables; SQLite/export keep the full calculation."""
     item = _strip_media_coding(calc)
     result = dict(item.get("result") or {})
     result.pop("time_series", None)
     result.pop("period_x_tone", None)
+    warnings = list(item.get("warnings") or [])
+    if isinstance(result.get("by_theme"), list) and len(result["by_theme"]) > MEDIA_PROMPT_TOP_THEMES:
+        result["by_theme_total"] = len(result["by_theme"])
+        result["by_theme"] = _top_rows_by_count(result["by_theme"], limit=MEDIA_PROMPT_TOP_THEMES)
+        result["by_theme_truncated"] = True
+        warnings.append(f"by_theme усечён до {MEDIA_PROMPT_TOP_THEMES} для LLM-пакета.")
+    if isinstance(result.get("by_period"), list) and len(result["by_period"]) > MEDIA_PROMPT_TOP_PERIODS:
+        result["by_period_total"] = len(result["by_period"])
+        result["by_period"] = _top_rows_by_count(result["by_period"], limit=MEDIA_PROMPT_TOP_PERIODS)
+        result["by_period"].sort(key=lambda row: str(row.get("period") or ""))
+        result["by_period_truncated"] = True
+        warnings.append(f"by_period усечён до {MEDIA_PROMPT_TOP_PERIODS} для LLM-пакета.")
+    if isinstance(result.get("by_source"), list) and len(result["by_source"]) > MEDIA_PROMPT_TOP_SOURCES:
+        result["by_source_total"] = len(result["by_source"])
+        result["by_source"] = _top_rows_by_count(result["by_source"], limit=MEDIA_PROMPT_TOP_SOURCES)
+        result["by_source_truncated"] = True
+        warnings.append(f"by_source усечён до {MEDIA_PROMPT_TOP_SOURCES} для LLM-пакета.")
     item["result"] = result
+    if warnings:
+        item["warnings"] = warnings
+    return item
+
+
+def summarize_a03_coding(coding: list[dict[str, Any]], *, sample_size: int = 40) -> dict[str, Any]:
+    """Aggregate A03 coding for downstream LLM packets. Full coding stays in SQLite/artifacts/exports."""
+    tones: Counter[str] = Counter()
+    rubrics: Counter[str] = Counter()
+    stances: Counter[str] = Counter()
+    themes: Counter[str] = Counter()
+    for row in coding:
+        tones[str(row.get("tone") or "UNASSIGNED")] += 1
+        rubrics[str(row.get("rubric") or "Не указана")] += 1
+        stance = str(row.get("stance") or "").strip()
+        if stance:
+            stances[stance] += 1
+        theme = str(row.get("theme") or "").strip()
+        if theme:
+            themes[theme] += 1
+
+    buckets: dict[tuple[str, str], list[dict[str, Any]]] = defaultdict(list)
+    for row in coding:
+        key = (str(row.get("rubric") or ""), str(row.get("tone") or ""))
+        buckets[key].append(row)
+    for key in buckets:
+        buckets[key].sort(key=lambda item: str(item.get("evidence_id") or ""))
+
+    sample: list[dict[str, Any]] = []
+    keys = sorted(buckets)
+    cursor = 0
+    target = min(max(0, sample_size), len(coding))
+    while len(sample) < target and keys:
+        key = keys[cursor % len(keys)]
+        bucket = buckets[key]
+        if bucket:
+            row = bucket.pop(0)
+            sample.append(
+                {
+                    "evidence_id": row.get("evidence_id"),
+                    "origin_group": row.get("origin_group"),
+                    "rubric": row.get("rubric"),
+                    "theme": row.get("theme"),
+                    "tone": row.get("tone"),
+                    "stance": row.get("stance"),
+                    "target": row.get("target"),
+                    "locator": row.get("locator"),
+                    "rationale": str(row.get("rationale") or "")[:CODING_SAMPLE_RATIONALE_CHARS],
+                }
+            )
+        if not bucket:
+            keys = [item for item in keys if buckets[item]]
+            cursor = 0
+            continue
+        cursor += 1
+
+    summary = {
+        "coded_count": len(coding),
+        "tone_distribution": dict(sorted(tones.items())),
+        "rubric_distribution": dict(sorted(rubrics.items())),
+        "stance_distribution": dict(sorted(stances.items())),
+        "top_themes": [{"theme": theme, "n": n} for theme, n in themes.most_common(MEDIA_PROMPT_TOP_THEMES)],
+        "limitations": [
+            "Полный coding A03 сохранён в артефакте прогона, SQLite и экспортах; в LLM-пакет передана агрегированная сводка и стратифицированная выборка.",
+        ],
+        "sample_size": len(sample),
+        "sample": sample,
+    }
+    return summary
+
+
+def compact_a03_payload_for_prompt(payload: dict[str, Any], *, packet_limit: int = 40) -> dict[str, Any]:
+    """Replace a large A03 coding array with summary + bounded sample for prompt envelopes only."""
+    coding = payload.get("coding")
+    if not isinstance(coding, list) or len(coding) <= packet_limit:
+        return payload
+    summary = summarize_a03_coding(coding, sample_size=packet_limit)
+    out = dict(payload)
+    out["coding"] = summary["sample"]
+    out["coding_summary"] = {key: value for key, value in summary.items() if key != "sample"}
+    limits = list(out.get("corpus_limits") or [])
+    limits.append(
+        f"coding в LLM-пакете: сводка по {summary['coded_count']} записям и выборка {summary['sample_size']} "
+        f"(полный coding в артефакте прогона)."
+    )
+    out["corpus_limits"] = limits
+    return out
+
+
+def compact_artifact_for_prompt(artifact: dict[str, Any], *, packet_limit: int = 40) -> dict[str, Any]:
+    item = dict(artifact)
+    payload = item.get("payload")
+    if isinstance(payload, dict) and isinstance(payload.get("coding"), list):
+        item["payload"] = compact_a03_payload_for_prompt(payload, packet_limit=packet_limit)
     return item
 
 
@@ -174,7 +299,7 @@ class PacketBuilder:
                         "diagnostics": [],
                     }
                 )
-        artifacts = list(extra_artifacts or [])
+        artifacts = [compact_artifact_for_prompt(item, packet_limit=packet_limit) for item in (extra_artifacts or [])]
         if agent_id == "A03":
             artifacts.append(self._media_profile(project["project_id"], include_holdout, packet_limit))
             evidence = self.evidence.list_for_packet(

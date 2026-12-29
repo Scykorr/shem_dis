@@ -118,14 +118,25 @@ def test_stratified_sample_and_validation_metrics():
 
 def test_story_dedup_propagation_and_targeted_selection():
     evidence = [
-        {"evidence_id": "E-1", "origin_group": "S1", "excerpt_or_value": "короткий", "period": "2024-01-01"},
-        {"evidence_id": "E-2", "origin_group": "S1", "excerpt_or_value": "более полный текст сюжета", "period": "2024-01-02"},
-        {"evidence_id": "E-3", "origin_group": "S2", "excerpt_or_value": "другой сюжет", "period": "2024-02-01"},
+        {"evidence_id": "E-1", "origin_group": "S1", "excerpt_or_value": "короткий", "period": "2024-01-01", "locator": "loc-e1"},
+        {"evidence_id": "E-2", "origin_group": "S1", "excerpt_or_value": "более полный текст сюжета", "period": "2024-01-02", "locator": "loc-e2"},
+        {"evidence_id": "E-3", "origin_group": "S2", "excerpt_or_value": "другой сюжет", "period": "2024-02-01", "locator": "loc-e3"},
     ]
     reps, members = dedupe_stories(evidence)
     assert len(reps) == 2
     assert members["E-2"] == ["E-1", "E-2"] or set(members["E-2"]) == {"E-1", "E-2"}
-    coding = [{"evidence_id": "E-2", "origin_group": "S1", "theme": "тема", "tone": "NEUTRAL", "target": "губернатор", "locator": "l", "rationale": "нет оценки"}]
+    coding = [
+        {
+            "evidence_id": "E-2",
+            "origin_group": "S1",
+            "theme": "тема",
+            "tone": "NEUTRAL",
+            "rubric": "Доверие к власти и управление",
+            "target": "губернатор",
+            "locator": "loc-e2",
+            "rationale": "нет оценки",
+        }
+    ]
     propagated = propagate_story_coding(coding, members, {item["evidence_id"]: item for item in evidence})
     ids = {row["evidence_id"] for row in propagated}
     assert ids == {"E-1", "E-2"}
@@ -133,6 +144,12 @@ def test_story_dedup_propagation_and_targeted_selection():
     assert copied.get("propagated_from_story") is True
     assert copied.get("story_representative_id") == "E-2"
     assert "E-2" in copied["rationale"]
+    assert copied["locator"] == "loc-e1"
+    assert copied["tone"] == "NEUTRAL"
+    assert copied["theme"] == "тема"
+    assert copied["rubric"] == "Доверие к власти и управление"
+    representative = next(row for row in propagated if row["evidence_id"] == "E-2")
+    assert representative["locator"] == "loc-e2"
     selected = select_targeted_evidence(
         evidence,
         {"E-1": {"mentions_target": False, "rubric": "A"}, "E-2": {"mentions_target": True, "rubric": "A"}, "E-3": {"mentions_target": False, "rubric": "B"}},
@@ -183,6 +200,13 @@ def test_story_dedup_a03_resume_keeps_checkpoints(env, tmp_path):
     assert len(coding) == 3
     assert any("перенесено с представителя сюжета" in (row.get("rationale") or "") for row in coding)
     assert "story_representative_id" not in coding[0]
+    evidence_rows = env["db"].execute(
+        "SELECT evidence_id, locator FROM evidence WHERE project_id=?",
+        (project["project_id"],),
+    )
+    locator_by_id = {row["evidence_id"]: row["locator"] for row in evidence_rows}
+    for row in coding:
+        assert row["locator"] == locator_by_id[row["evidence_id"]]
     usage = env["orch"].get_run(run["run_id"]).get("usage") or {}
     assert usage.get("a03_scale", {}).get("unique_stories_coded") == 2
     assert usage.get("a03_scale", {}).get("publications_count") == 3
